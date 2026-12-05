@@ -52,6 +52,7 @@ object ScheduleSyncManager {
 
         if (dateStr == LocalDate.now().toString()) {
             scheduleNextBellAlarm(context, schedule)
+            BellNotificationHelper.updateNotification(context)
         }
         ScheduleWidgetProvider.notifyAllWidgets(context)
         return Result.success(schedule)
@@ -65,10 +66,9 @@ object ScheduleSyncManager {
         )
         val res = syncClassDate(context, className, currentSchoolDate.toString())
 
-        // After 15:00, also prefetch tomorrow so next day is ready
         if (LocalTime.now().isAfter(LocalTime.of(15, 0))) {
-            val tomorrow = today.plusDays(1)
-            ScheduleApiClient.fetchSchedule(className, tomorrow.toString())
+            val nextDate = ScheduleDateHelper.nextSchoolDate(today)
+            ScheduleApiClient.fetchSchedule(className, nextDate.toString())
                 .onSuccess { SchedulePrefs(context).saveSchedule(className, it) }
         }
         return res

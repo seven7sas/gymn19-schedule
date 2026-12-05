@@ -7,6 +7,7 @@ pub struct ScheduleResponse {
     pub class_name: String,
     pub date: String,
     pub day_name: String,
+    pub release_reason: Option<String>,
     pub lessons: Vec<LessonItem>,
 }
 
@@ -18,7 +19,49 @@ pub struct LessonItem {
     pub room: String,
     pub time: String,
     pub replaced: bool,
+    #[serde(default)]
+    pub cancelled: bool,
     pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct TeacherScheduleResponse {
+    pub teacher_name: String,
+    pub date: String,
+    pub day_name: String,
+    pub lessons: Vec<TeacherLessonItem>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct TeacherLessonItem {
+    pub num: u8,
+    pub time: String,
+    pub class_name: String,
+    pub subject: String,
+    pub room: String,
+    pub replaced: bool,
+    pub cancelled: bool,
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct FreeRoomsResponse {
+    pub date: String,
+    pub day_name: String,
+    pub total_rooms: usize,
+    pub by_lesson: Vec<FreeRoomsByLesson>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct FreeRoomsByLesson {
+    pub num: u8,
+    pub time: String,
+    pub free_rooms: Vec<String>,
+    pub busy_count: usize,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -31,6 +74,22 @@ pub struct BaseLesson {
     pub num: u8,
     pub subject: String,
     pub room: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct TeacherBaseLesson {
+    pub num: u8,
+    pub class_name: String,
+    pub room: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct RoomSlot {
+    pub num: u8,
+    pub class_names: Vec<String>,
+    pub teacher: String,
+    pub subject: String,
+    pub raw_occupied: bool,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]

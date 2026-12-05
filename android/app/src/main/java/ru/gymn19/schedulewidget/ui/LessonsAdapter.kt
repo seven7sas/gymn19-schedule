@@ -1,5 +1,6 @@
 package ru.gymn19.schedulewidget.ui
 
+import android.graphics.Paint
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -42,11 +43,24 @@ class LessonsAdapter : RecyclerView.Adapter<LessonsAdapter.LessonViewHolder>() {
             binding.tvSubject.text = item.subject.ifBlank { "Урок" }
             binding.tvTime.text = item.time
 
-            if (item.room.isNotBlank()) {
+            if (item.cancelled) {
+                binding.tvSubject.paintFlags =
+                    binding.tvSubject.paintFlags or Paint.STRIKE_THRU_TEXT_FLAG
+                binding.root.alpha = 0.65f
                 binding.tvRoom.visibility = View.VISIBLE
-                binding.tvRoom.text = "каб. ${item.room}"
+                binding.tvRoom.text = "Отмена"
+                binding.tvRoom.setTextColor(ContextCompat.getColor(ctx, R.color.accent_replaced))
             } else {
-                binding.tvRoom.visibility = View.GONE
+                binding.tvSubject.paintFlags =
+                    binding.tvSubject.paintFlags and Paint.STRIKE_THRU_TEXT_FLAG.inv()
+                binding.root.alpha = 1.0f
+                binding.tvRoom.setTextColor(ContextCompat.getColor(ctx, R.color.text_primary))
+                if (item.room.isNotBlank()) {
+                    binding.tvRoom.visibility = View.VISIBLE
+                    binding.tvRoom.text = "каб. ${item.room}"
+                } else {
+                    binding.tvRoom.visibility = View.GONE
+                }
             }
 
             if (!item.note.isNullOrBlank()) {
@@ -56,17 +70,17 @@ class LessonsAdapter : RecyclerView.Adapter<LessonsAdapter.LessonViewHolder>() {
                 binding.tvNote.visibility = View.GONE
             }
 
-            when (timing) {
+            when (if (item.cancelled) LessonTimingState.Normal else timing) {
                 is LessonTimingState.Active -> {
                     binding.tvTimingBadge.visibility = View.VISIBLE
-                    binding.tvTimingBadge.text = "• Идёт сейчас (${timing.minutesLeft} мин)"
+                    binding.tvTimingBadge.text = "• Идёт сейчас (${(timing as LessonTimingState.Active).minutesLeft} мин)"
                     binding.tvTimingBadge.setTextColor(
                         ContextCompat.getColor(ctx, R.color.accent_primary)
                     )
                 }
                 is LessonTimingState.Upcoming -> {
                     binding.tvTimingBadge.visibility = View.VISIBLE
-                    binding.tvTimingBadge.text = "• Скоро (через ${timing.minutesUntil} мин)"
+                    binding.tvTimingBadge.text = "• Скоро (через ${(timing as LessonTimingState.Upcoming).minutesUntil} мин)"
                     binding.tvTimingBadge.setTextColor(
                         ContextCompat.getColor(ctx, R.color.accent_primary)
                     )
@@ -76,9 +90,9 @@ class LessonsAdapter : RecyclerView.Adapter<LessonsAdapter.LessonViewHolder>() {
                 }
             }
 
-            val isActiveOrUpcoming = timing !is LessonTimingState.Normal
+            val isActiveOrUpcoming = !item.cancelled && timing !is LessonTimingState.Normal
             when {
-                item.replaced -> {
+                item.replaced || item.cancelled -> {
                     binding.cardLesson.setCardBackgroundColor(
                         ContextCompat.getColor(ctx, R.color.bg_card_replaced)
                     )

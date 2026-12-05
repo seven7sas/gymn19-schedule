@@ -70,7 +70,7 @@
         android:id="@+id/widgetDayBar"
         android:layout_width="match_parent"
         android:layout_height="26dp"
-        android:layout_marginBottom="6dp"
+        android:layout_marginBottom="4dp"
         android:gravity="center_vertical"
         android:orientation="horizontal">
 
@@ -146,6 +146,22 @@
             android:textSize="11sp"
             android:textStyle="bold" />
     </LinearLayout>
+
+    <!-- Release reason banner -->
+    <TextView
+        android:id="@+id/tvWidgetReleaseBanner"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginBottom="4dp"
+        android:background="@drawable/bg_widget_row_replaced"
+        android:ellipsize="end"
+        android:maxLines="2"
+        android:paddingHorizontal="8dp"
+        android:paddingVertical="4dp"
+        android:textColor="@color/accent_replaced"
+        android:textSize="11sp"
+        android:textStyle="bold"
+        android:visibility="gone" />
 
     <ListView
         android:id="@+id/lvWidgetLessons"

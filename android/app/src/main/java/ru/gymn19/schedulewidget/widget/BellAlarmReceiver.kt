@@ -8,8 +8,8 @@ import java.time.LocalDate
 
 class BellAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
-        // Redraw widgets from local cache only (0 network requests)
         ScheduleWidgetProvider.notifyAllWidgets(context)
+        BellNotificationHelper.updateNotification(context)
         val prefs = SchedulePrefs(context)
         val cls = prefs.selectedClass
         if (cls.isNotBlank()) {

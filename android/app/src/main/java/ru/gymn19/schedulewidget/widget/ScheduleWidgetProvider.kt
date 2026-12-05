@@ -20,6 +20,7 @@ import ru.gymn19.schedulewidget.R
 import ru.gymn19.schedulewidget.data.SchedulePrefs
 import ru.gymn19.schedulewidget.ui.MainActivity
 import ru.gymn19.schedulewidget.util.ScheduleDateHelper
+import java.time.LocalDate
 
 class ScheduleWidgetProvider : AppWidgetProvider() {
 
@@ -47,9 +48,7 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         when (intent.action) {
-            Intent.ACTION_CONFIGURATION_CHANGED -> {
-                notifyAllWidgets(context)
-            }
+            Intent.ACTION_CONFIGURATION_CHANGED -> notifyAllWidgets(context)
             ACTION_REFRESH -> {
                 val prefs = SchedulePrefs(context)
                 val selectedClass = prefs.selectedClass
@@ -57,11 +56,17 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
                     notifyAllWidgets(context)
                     return
                 }
-                val targetDate = ScheduleDateHelper.dateForIndex(prefs.getWidgetDayIndex()).toString()
+                val today = LocalDate.now()
+                val target = ScheduleDateHelper.resolveWidgetTarget(
+                    prefs.getManualWidgetDayIndexToday(today),
+                    prefs.autoTomorrowEnabled,
+                    prefs.getSchedule(selectedClass, today.toString()),
+                    today
+                )
                 val pendingResult = goAsync()
                 CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                     try {
-                        ScheduleSyncManager.syncClassDate(context, selectedClass, targetDate)
+                        ScheduleSyncManager.syncClassDate(context, selectedClass, target.date.toString())
                     } finally {
                         pendingResult.finish()
                     }
@@ -82,10 +87,8 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
 
                 val targetDate = ScheduleDateHelper.dateForIndex(dayIndex).toString()
                 if (prefs.isScheduleFresh(selectedClass, targetDate)) {
-                    // Instant local redraw without network request
                     notifyAllWidgets(context)
                 } else {
-                    // Redraw day bar immediately, then fetch in background
                     notifyAllWidgets(context)
                     val pendingResult = goAsync()
                     CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
@@ -147,17 +150,26 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
             val themeMode = prefs.themeMode
             val themedCtx = resolveThemedContext(context, themeMode)
             val selectedClass = prefs.selectedClass
-            val dayIndex = prefs.getWidgetDayIndex()
-            val targetDate = ScheduleDateHelper.dateForIndex(dayIndex)
+            val today = LocalDate.now()
+            val todaySchedule = if (selectedClass.isNotBlank()) {
+                prefs.getSchedule(selectedClass, today.toString())
+            } else {
+                null
+            }
+            val target = ScheduleDateHelper.resolveWidgetTarget(
+                manualDayIndexToday = prefs.getManualWidgetDayIndexToday(today),
+                autoTomorrowEnabled = prefs.autoTomorrowEnabled,
+                todaySchedule = todaySchedule,
+                nowDate = today
+            )
             val cached = if (selectedClass.isNotBlank()) {
-                prefs.getSchedule(selectedClass, targetDate.toString())
+                prefs.getSchedule(selectedClass, target.date.toString())
             } else {
                 null
             }
 
             val views = RemoteViews(context.packageName, R.layout.widget_schedule)
 
-            // Apply explicit container & pill backgrounds if user forced Dark or Light theme
             val containerBg = when (themeMode) {
                 SchedulePrefs.THEME_DARK -> R.drawable.bg_widget_container_dark
                 SchedulePrefs.THEME_LIGHT -> R.drawable.bg_widget_container_light
@@ -174,23 +186,23 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
             val accentColor = ContextCompat.getColor(themedCtx, R.color.accent_primary)
             val primaryColor = ContextCompat.getColor(themedCtx, R.color.text_primary)
             val secondaryColor = ContextCompat.getColor(themedCtx, R.color.text_secondary)
+            val replacedColor = ContextCompat.getColor(themedCtx, R.color.accent_replaced)
 
-            views.setTextViewText(
-                R.id.tvWidgetClass,
-                selectedClass.ifBlank { "Класс" }
-            )
+            views.setTextViewText(R.id.tvWidgetClass, selectedClass.ifBlank { "Класс" })
             views.setTextColor(R.id.tvWidgetClass, accentColor)
-            views.setTextViewText(
-                R.id.tvWidgetDay,
-                ScheduleDateHelper.formatHeaderDate(targetDate)
-            )
+
+            val headerDayText = if (target.isAutoTomorrow) {
+                "${ScheduleDateHelper.SHORT_DAY_NAMES[target.dayIndex]} • Завтра"
+            } else {
+                ScheduleDateHelper.formatHeaderDate(target.date, today)
+            }
+            views.setTextViewText(R.id.tvWidgetDay, headerDayText)
             views.setTextColor(R.id.tvWidgetDay, primaryColor)
             views.setTextViewText(R.id.tvWidgetTime, prefs.formatLastUpdateTime())
             views.setTextColor(R.id.tvWidgetTime, secondaryColor)
             views.setInt(R.id.btnWidgetRefresh, "setColorFilter", primaryColor)
 
-            // Bind 6 day buttons (Mon..Sat)
-            val realTodayIdx = ScheduleDateHelper.realTodayIndex()
+            val realTodayIdx = ScheduleDateHelper.realTodayIndex(today)
             val daySelectedBg = when (themeMode) {
                 SchedulePrefs.THEME_DARK -> R.drawable.bg_widget_day_selected_dark
                 SchedulePrefs.THEME_LIGHT -> R.drawable.bg_widget_day_selected_light
@@ -205,7 +217,7 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
             for (i in 0..5) {
                 val viewId = DAY_VIEW_IDS[i]
                 val baseName = ScheduleDateHelper.SHORT_DAY_NAMES[i]
-                val isSelected = i == dayIndex
+                val isSelected = i == target.dayIndex
                 val isToday = realTodayIdx == i
 
                 views.setTextViewText(viewId, if (isToday) "•$baseName" else baseName)
@@ -237,7 +249,22 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
                 views.setOnClickPendingIntent(viewId, dayPending)
             }
 
-            // Open MainActivity on header or empty view click
+            // Release reason banner
+            val releaseReason = cached?.releaseReason
+            if (!releaseReason.isNullOrBlank()) {
+                val bannerBg = when (themeMode) {
+                    SchedulePrefs.THEME_DARK -> R.drawable.bg_widget_row_replaced_dark
+                    SchedulePrefs.THEME_LIGHT -> R.drawable.bg_widget_row_replaced_light
+                    else -> R.drawable.bg_widget_row_replaced
+                }
+                views.setViewVisibility(R.id.tvWidgetReleaseBanner, View.VISIBLE)
+                views.setTextViewText(R.id.tvWidgetReleaseBanner, releaseReason)
+                views.setTextColor(R.id.tvWidgetReleaseBanner, replacedColor)
+                views.setInt(R.id.tvWidgetReleaseBanner, "setBackgroundResource", bannerBg)
+            } else {
+                views.setViewVisibility(R.id.tvWidgetReleaseBanner, View.GONE)
+            }
+
             val openAppIntent = Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
@@ -251,7 +278,6 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
             views.setOnClickPendingIntent(R.id.tvWidgetEmpty, openAppPending)
             views.setPendingIntentTemplate(R.id.lvWidgetLessons, openAppPending)
 
-            // Refresh button PendingIntent
             val refreshIntent = Intent(context, ScheduleWidgetProvider::class.java).apply {
                 action = ACTION_REFRESH
             }
@@ -263,7 +289,6 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
             )
             views.setOnClickPendingIntent(R.id.btnWidgetRefresh, refreshPending)
 
-            // ListView adapter
             val serviceIntent = Intent(context, ScheduleWidgetService::class.java).apply {
                 putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId)
                 data = Uri.parse(toUri(Intent.URI_INTENT_SCHEME))

@@ -1,0 +1,126 @@
+package ru.gymn19.schedulewidget.widget
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import ru.gymn19.schedulewidget.R
+import ru.gymn19.schedulewidget.data.SchedulePrefs
+import ru.gymn19.schedulewidget.data.ScheduleTimeHelper
+import ru.gymn19.schedulewidget.ui.MainActivity
+import ru.gymn19.schedulewidget.util.SubgroupFilterManager
+import java.time.DayOfWeek
+import java.time.LocalDate
+
+object BellNotificationHelper {
+    private const val CHANNEL_ID = "bell_countdown_channel"
+    private const val NOTIFICATION_ID = 1902
+
+    fun updateNotification(context: Context) {
+        val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            ?: return
+        val prefs = SchedulePrefs(context)
+
+        if (!prefs.bellCountdownEnabled) {
+            manager.cancel(NOTIFICATION_ID)
+            return
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
+            != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+
+        val today = LocalDate.now()
+        if (today.dayOfWeek == DayOfWeek.SUNDAY || prefs.selectedClass.isBlank()) {
+            manager.cancel(NOTIFICATION_ID)
+            return
+        }
+
+        val todayStr = today.toString()
+        val schedule = prefs.getSchedule(prefs.selectedClass, todayStr)
+        if (schedule == null) {
+            manager.cancel(NOTIFICATION_ID)
+            return
+        }
+
+        val filtered = SubgroupFilterManager.applyFilter(schedule.lessons, prefs)
+        val status = ScheduleTimeHelper.computeBellStatus(filtered, todayStr, today)
+        val targetMillis = status?.targetEndMillis
+        if (status == null || targetMillis == null) {
+            manager.cancel(NOTIFICATION_ID)
+            return
+        }
+
+        ensureChannel(manager)
+
+        val title: String
+        val text: String
+        if (!status.isBreak && status.currentLesson != null) {
+            val cur = status.currentLesson
+            val roomPart = if (cur.room.isNotBlank()) " (каб. ${cur.room})" else ""
+            title = "${cur.num} урок • ${cur.subject}$roomPart"
+            text = status.nextLesson?.let { nxt ->
+                val startTime = ScheduleTimeHelper.parseTimeRange(nxt.time)?.first?.toString() ?: ""
+                val nxtRoom = if (nxt.room.isNotBlank()) " (каб. ${nxt.room})" else ""
+                "Далее: ${nxt.subject}$nxtRoom в $startTime"
+            } ?: "Последний урок"
+        } else {
+            val nxt = status.nextLesson
+            title = if (nxt != null) "Перемена • до ${nxt.num} урока" else "Перемена"
+            text = nxt?.let {
+                val roomPart = if (it.room.isNotBlank()) " — каб. ${it.room}" else ""
+                "Следующий: ${it.subject}$roomPart"
+            } ?: ""
+        }
+
+        val openIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pi = PendingIntent.getActivity(
+            context,
+            0,
+            openIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setUsesChronometer(true)
+            .setChronometerCountDown(true)
+            .setWhen(targetMillis)
+            .setContentIntent(pi)
+            .build()
+
+        manager.notify(NOTIFICATION_ID, notification)
+    }
+
+    private fun ensureChannel(manager: NotificationManager) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "Таймер до звонка",
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                setSound(null, null)
+                enableVibration(false)
+                setShowBadge(false)
+            }
+            manager.createNotificationChannel(channel)
+        }
+    }
+}
