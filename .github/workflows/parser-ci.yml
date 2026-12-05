@@ -1,0 +1,45 @@
+name: Parser CI
+
+on:
+  push:
+    paths:
+      - 'parser/**'
+      - '.github/workflows/parser-ci.yml'
+  pull_request:
+    paths:
+      - 'parser/**'
+      - '.github/workflows/parser-ci.yml'
+  workflow_dispatch:
+
+jobs:
+  test-and-check:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: parser
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Cargo dependencies
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/bin/
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            parser/target/
+          key: ${{ runner.os }}-cargo-${{ hashFiles('parser/Cargo.lock') }}
+
+      - name: Run unit tests
+        run: cargo test
+
+      - name: Check wasm32 target
+        run: cargo check --target wasm32-unknown-unknown

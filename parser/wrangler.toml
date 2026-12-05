@@ -1,0 +1,6 @@
+name = "gymn19-schedule-parser"
+main = "build/worker/shim.mjs"
+compatibility_date = "2026-12-01"
+
+[build]
+command = "worker-build --release"

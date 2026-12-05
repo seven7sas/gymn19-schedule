@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg_screen">#121316</color>
+    <color name="bg_card">#1C1E24</color>
+    <color name="card_stroke">#2A2D36</color>
+    <color name="bg_card_active">#1F2D3D</color>
+    <color name="accent_primary">#4C9AFF</color>
+    <color name="bg_card_replaced">#331E22</color>
+    <color name="accent_replaced">#FF6B6B</color>
+    <color name="text_primary">#F3F4F6</color>
+    <color name="text_secondary">#9CA3AF</color>
+    <color name="badge_bg">#252830</color>
+    <color name="room_bg">#252830</color>
+    <color name="widget_bg">#1C1E24</color>
+    <color name="widget_header_bg">#17191E</color>
+    <color name="widget_divider">#2A2D36</color>
+</resources>

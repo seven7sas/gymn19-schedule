@@ -1,0 +1,34 @@
+# Rust & Cargo
+/parser/target/
+**/*.rs.bk
+
+# Cloudflare Wrangler & Node
+/parser/build/
+/parser/.wrangler/
+/parser/node_modules/
+.dev.vars
+
+# Android & Gradle
+/android/.gradle/
+/android/.kotlin/
+/android/build/
+/android/*/build/
+/android/local.properties
+*.apk
+*.ap_
+*.aab
+*.dex
+*.jks
+*.keystore
+captures/
+
+# JetBrains IDEA / Android Studio / VS Code
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+
+# OS files
+.DS_Store
+Thumbs.db

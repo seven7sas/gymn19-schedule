@@ -1,0 +1,12 @@
+# Keep Application, helpers, AppWidgetProvider, RemoteViewsService, WorkManager Workers, and BroadcastReceivers
+-keep class ru.gymn19.schedulewidget.Gymn19App { *; }
+-keep class ru.gymn19.schedulewidget.data.ScheduleDateHelper { *; }
+-keep class ru.gymn19.schedulewidget.ui.BackgroundSettingsHelper { *; }
+-keep class * extends android.appwidget.AppWidgetProvider { *; }
+-keep class * extends android.widget.RemoteViewsService { *; }
+-keep class * extends android.widget.RemoteViewsService$RemoteViewsFactory { *; }
+-keep class * extends androidx.work.ListenableWorker {
+    public <init>(android.content.Context, androidx.work.WorkerParameters);
+}
+-keep class * extends android.content.BroadcastReceiver { *; }
+-keepattributes *Annotation*

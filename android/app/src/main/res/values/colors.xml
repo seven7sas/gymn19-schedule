@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="bg_screen">#F5F6FA</color>
+    <color name="bg_card">#FFFFFF</color>
+    <color name="card_stroke">#E6E8F0</color>
+    <color name="bg_card_active">#EAF3FF</color>
+    <color name="accent_primary">#2563EB</color>
+    <color name="bg_card_replaced">#FFF1F2</color>
+    <color name="accent_replaced">#DC2626</color>
+    <color name="text_primary">#111827</color>
+    <color name="text_secondary">#6B7280</color>
+    <color name="badge_bg">#EEF2F7</color>
+    <color name="room_bg">#F1F5F9</color>
+    <color name="widget_bg">#FFFFFF</color>
+    <color name="widget_header_bg">#F8FAFC</color>
+    <color name="widget_divider">#E6E8F0</color>
+
+    <color name="widget_light_bg">#FFFFFF</color>
+    <color name="widget_light_card">#FFFFFF</color>
+    <color name="widget_light_stroke">#E6E8F0</color>
+    <color name="widget_light_active_bg">#EAF3FF</color>
+    <color name="widget_light_accent">#2563EB</color>
+    <color name="widget_light_badge">#EEF2F7</color>
+    <color name="widget_light_room">#F1F5F9</color>
+
+    <color name="widget_dark_bg">#1C1E24</color>
+    <color name="widget_dark_card">#252830</color>
+    <color name="widget_dark_stroke">#2A2D36</color>
+    <color name="widget_dark_active_bg">#1F2D3D</color>
+    <color name="widget_dark_accent">#4C9AFF</color>
+    <color name="widget_dark_badge">#2E323C</color>
+    <color name="widget_dark_room">#2E323C</color>
+</resources>

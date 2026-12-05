@@ -1,0 +1,20 @@
+[package]
+name = "gymn19-schedule-parser"
+version = "0.1.0"
+edition = "2024"
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+worker = "0.9"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+encoding_rs = "0.8"
+chrono = { version = "0.4", default-features = false, features = ["serde"] }
+futures-util = { version = "0.3", default-features = false }
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true

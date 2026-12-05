@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Rounded white card -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M30,26h48c3.3,0 6,2.7 6,6v44c0,3.3 -2.7,6 -6,6H30c-3.3,0 -6,-2.7 -6,-6V32c0,-3.3 2.7,-6 6,-6z" />
+    <!-- Top accent bar -->
+    <path
+        android:fillColor="#DBEAFE"
+        android:pathData="M24,32c0,-3.3 2.7,-6 6,-6h48c3.3,0 6,2.7 6,6v8H24V32z" />
+    <!-- Digit "1" -->
+    <path
+        android:fillColor="#1E3A8A"
+        android:pathData="M42,48h5v24h-5V53.5l-4,2.5v-4.5l4,-3.5z" />
+    <!-- Digit "9" -->
+    <path
+        android:fillColor="#2563EB"
+        android:pathData="M60.5,48c4.4,0 7.5,3.1 7.5,7.8c0,6.7 -3.8,13.5 -9.5,16.2l-2.3,-3.8c3.4,-1.8 5.8,-4.9 6.5,-8.1c-0.9,0.7 -2.1,1.1 -3.4,1.1c-3.9,0 -6.8,-2.8 -6.8,-6.6C52.5,50.8 55.9,48 60.5,48zM60.4,52c-1.9,0 -3.2,1.2 -3.2,2.9c0,1.7 1.3,2.9 3.2,2.9c1.9,0 3.2,-1.2 3.2,-2.9C63.6,53.2 62.3,52 60.4,52z" />
+</vector>
