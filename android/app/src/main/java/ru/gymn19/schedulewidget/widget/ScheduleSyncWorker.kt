@@ -27,7 +27,7 @@ class ScheduleSyncWorker(
 
         val prefs = SchedulePrefs(applicationContext)
         val selectedClass = prefs.selectedClass
-        if (selectedClass.isBlank()) {
+        if (selectedClass.isBlank() && prefs.resolveNotifyClass().isBlank()) {
             return Result.success()
         }
 

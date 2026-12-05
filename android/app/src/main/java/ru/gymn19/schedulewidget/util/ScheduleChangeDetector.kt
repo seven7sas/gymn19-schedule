@@ -49,6 +49,7 @@ data class DaySnapshot(
 interface SnapshotStore {
     fun getSnapshot(className: String, dateStr: String): DaySnapshot?
     fun saveSnapshot(className: String, dateStr: String, snapshot: DaySnapshot)
+    fun clearClassSnapshots(className: String)
     fun pruneOlderThan(cutoffDate: LocalDate)
 }
 
@@ -70,6 +71,20 @@ class SharedPreferencesSnapshotStore(context: Context) : SnapshotStore {
     override fun saveSnapshot(className: String, dateStr: String, snapshot: DaySnapshot) {
         if (className.isBlank() || dateStr.isBlank()) return
         prefs.edit().putString(key(className, dateStr), snapshot.toJsonString()).apply()
+    }
+
+    override fun clearClassSnapshots(className: String) {
+        if (className.isBlank()) return
+        val prefix = "snap_${className.trim().lowercase().replace(" ", "_")}_"
+        val editor = prefs.edit()
+        var changed = false
+        for (k in prefs.all.keys) {
+            if (k.startsWith(prefix)) {
+                editor.remove(k)
+                changed = true
+            }
+        }
+        if (changed) editor.apply()
     }
 
     override fun pruneOlderThan(cutoffDate: LocalDate) {

@@ -11,13 +11,18 @@ import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.ArrayAdapter
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ListView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.core.widget.addTextChangedListener
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.button.MaterialButton
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -31,7 +36,9 @@ import ru.gymn19.schedulewidget.databinding.ActivityMainBinding
 import ru.gymn19.schedulewidget.databinding.DialogSettingsBinding
 import ru.gymn19.schedulewidget.network.ScheduleApiClient
 import ru.gymn19.schedulewidget.util.BackgroundSettingsHelper
+import ru.gymn19.schedulewidget.util.ScheduleChangeDetector
 import ru.gymn19.schedulewidget.util.ScheduleDateHelper
+import ru.gymn19.schedulewidget.util.SharedPreferencesSnapshotStore
 import ru.gymn19.schedulewidget.util.UpdateManager
 import ru.gymn19.schedulewidget.widget.BellNotificationHelper
 import ru.gymn19.schedulewidget.widget.ScheduleChangeNotifier
@@ -54,6 +61,7 @@ class MainActivity : AppCompatActivity() {
     private var activeToast: Toast? = null
     private var pendingPermissionTarget: PendingPermissionTarget? = null
     private var pendingSwitchToRevert: com.google.android.material.materialswitch.MaterialSwitch? = null
+    private var pendingNotifyClassLayout: View? = null
 
     private val requestNotificationPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -73,6 +81,7 @@ class MainActivity : AppCompatActivity() {
                 PendingPermissionTarget.CHANGES -> {
                     prefs.changeNotificationsEnabled = true
                     sw?.isChecked = true
+                    pendingNotifyClassLayout?.visibility = View.VISIBLE
                 }
                 null -> {}
             }
@@ -93,6 +102,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         prefs = SchedulePrefs(this)
+        applyClassFromIntent(intent)
         selectedDayIndex = resolveInitialDayIndex(intent)
         ScheduleSyncManager.ensurePeriodicSyncScheduled(this)
 
@@ -113,8 +123,32 @@ class MainActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        val idx = resolveDayIndexFromIntent(intent) ?: return
-        selectDay(idx)
+        val classChanged = applyClassFromIntent(intent)
+        val idx = resolveDayIndexFromIntent(intent)
+        if (idx != null) {
+            selectDay(idx)
+        } else if (classChanged) {
+            renderFromCache()
+            fetchSelectedDay(forceIgnoreCooldown = true)
+        }
+    }
+
+    private fun applyClassFromIntent(intent: Intent?): Boolean {
+        val targetClass = intent?.getStringExtra(ScheduleChangeNotifier.EXTRA_TARGET_CLASS)
+            ?.trim()
+            ?.takeIf { it.isNotEmpty() }
+            ?: return false
+        if (!targetClass.equals(prefs.selectedClass, ignoreCase = true)) {
+            prefs.selectedClass = targetClass
+            prefs.clearManualWidgetDay()
+            if (::binding.isInitialized) {
+                binding.actvClass.setText(targetClass, false)
+            }
+            ScheduleWidgetProvider.notifyAllWidgets(this)
+            BellNotificationHelper.updateNotification(this)
+            return true
+        }
+        return false
     }
 
     private fun resolveInitialDayIndex(intent: Intent?): Int {
@@ -331,7 +365,20 @@ class MainActivity : AppCompatActivity() {
             BellNotificationHelper.updateNotification(this)
         }
 
+        fun refreshNotifyClassLabel() {
+            val custom = prefs.notifyClassName
+            val mainCls = prefs.selectedClass.ifBlank { "не выбран" }
+            sb.tvNotifyClassValue.text = if (custom != null) {
+                custom
+            } else {
+                "Как в приложении ($mainCls)"
+            }
+            sb.layoutNotifyClass.visibility =
+                if (prefs.changeNotificationsEnabled) View.VISIBLE else View.GONE
+        }
+
         sb.switchChangeNotifications.isChecked = prefs.changeNotificationsEnabled
+        refreshNotifyClassLabel()
         sb.switchChangeNotifications.setOnCheckedChangeListener { _, checked ->
             if (checked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
                 ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
@@ -340,10 +387,16 @@ class MainActivity : AppCompatActivity() {
                 sb.switchChangeNotifications.isChecked = false
                 pendingPermissionTarget = PendingPermissionTarget.CHANGES
                 pendingSwitchToRevert = sb.switchChangeNotifications
+                pendingNotifyClassLayout = sb.layoutNotifyClass
                 requestNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                 return@setOnCheckedChangeListener
             }
             prefs.changeNotificationsEnabled = checked
+            refreshNotifyClassLabel()
+        }
+
+        sb.layoutNotifyClass.setOnClickListener {
+            showNotifyClassPickerDialog { refreshNotifyClassLabel() }
         }
 
         sb.btnBatterySettings.setOnClickListener {
@@ -358,6 +411,82 @@ class MainActivity : AppCompatActivity() {
         }
 
         dialog.show()
+    }
+
+    private fun showNotifyClassPickerDialog(onUpdated: () -> Unit) {
+        val defaultOption = "Как в приложении"
+        val classes = prefs.getClassesList().ifEmpty {
+            listOfNotNull(prefs.selectedClass.takeIf { it.isNotBlank() })
+        }
+        val allItems = listOf(defaultOption) + classes
+        val currentNotify = prefs.notifyClassName
+
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(40, 20, 40, 8)
+        }
+        val searchBox = EditText(this).apply {
+            hint = "Поиск класса"
+            isSingleLine = true
+        }
+        val listView = ListView(this).apply {
+            choiceMode = ListView.CHOICE_MODE_SINGLE
+        }
+
+        var visibleItems = allItems
+        val listAdapter = ArrayAdapter(this, android.R.layout.simple_list_item_single_choice, mutableListOf<String>())
+        fun updateFilter(query: String) {
+            val q = query.trim().lowercase()
+            visibleItems = if (q.isEmpty()) {
+                allItems
+            } else {
+                listOf(defaultOption) + classes.filter { it.lowercase().contains(q) }
+            }
+            listAdapter.clear()
+            listAdapter.addAll(visibleItems)
+            listAdapter.notifyDataSetChanged()
+
+            val checkedPos = if (currentNotify == null) {
+                0
+            } else {
+                visibleItems.indexOfFirst { it.equals(currentNotify, ignoreCase = true) }
+            }
+            if (checkedPos >= 0) listView.setItemChecked(checkedPos, true)
+        }
+
+        listView.adapter = listAdapter
+        updateFilter("")
+        searchBox.addTextChangedListener { editable ->
+            updateFilter(editable?.toString().orEmpty())
+        }
+
+        container.addView(searchBox)
+        container.addView(listView, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            (resources.displayMetrics.density * 320).toInt()
+        ))
+
+        val picker = MaterialAlertDialogBuilder(this)
+            .setTitle("Класс для уведомлений")
+            .setView(container)
+            .setNegativeButton("Отмена", null)
+            .create()
+
+        listView.setOnItemClickListener { _, _, position, _ ->
+            val picked = visibleItems.getOrNull(position) ?: return@setOnItemClickListener
+            val newNotify: String? = if (picked == defaultOption) null else picked
+            if (newNotify != prefs.notifyClassName) {
+                prefs.notifyClassName = newNotify
+                val effectiveClass = prefs.resolveNotifyClass()
+                if (effectiveClass.isNotBlank()) {
+                    SharedPreferencesSnapshotStore(this).clearClassSnapshots(effectiveClass)
+                }
+            }
+            onUpdated()
+            picker.dismiss()
+        }
+
+        picker.show()
     }
 
     private fun loadClassesList() {

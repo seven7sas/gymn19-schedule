@@ -40,6 +40,19 @@ class SchedulePrefs(context: Context) {
         get() = prefs.getBoolean(KEY_CHANGE_NOTIFICATIONS, false)
         set(value) = prefs.edit().putBoolean(KEY_CHANGE_NOTIFICATIONS, value).apply()
 
+    var notifyClassName: String?
+        get() = prefs.getString(KEY_NOTIFY_CLASS_NAME, null)?.trim()?.takeIf { it.isNotEmpty() }
+        set(value) {
+            val clean = value?.trim()?.takeIf { it.isNotEmpty() }
+            if (clean == null) {
+                prefs.edit().remove(KEY_NOTIFY_CLASS_NAME).apply()
+            } else {
+                prefs.edit().putString(KEY_NOTIFY_CLASS_NAME, clean).apply()
+            }
+        }
+
+    fun resolveNotifyClass(): String = resolveNotifyClass(notifyClassName, selectedClass)
+
     var lastUpdateCheckMillis: Long
         get() = prefs.getLong(KEY_LAST_UPDATE_CHECK, 0L)
         set(value) = prefs.edit().putLong(KEY_LAST_UPDATE_CHECK, value).apply()
@@ -202,6 +215,11 @@ class SchedulePrefs(context: Context) {
         private const val KEY_AUTO_TOMORROW = "auto_tomorrow_enabled"
         private const val KEY_BELL_COUNTDOWN = "bell_countdown_enabled"
         private const val KEY_CHANGE_NOTIFICATIONS = "change_notifications_enabled"
+        private const val KEY_NOTIFY_CLASS_NAME = "notify_class_name"
+
+        fun resolveNotifyClass(notifyClassName: String?, selectedClass: String): String {
+            return notifyClassName?.trim()?.takeIf { it.isNotEmpty() } ?: selectedClass.trim()
+        }
         private const val KEY_LAST_UPDATE_CHECK = "last_update_check_millis"
 
         const val THEME_SYSTEM = "system"

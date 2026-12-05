@@ -51,9 +51,10 @@ object ScheduleSyncManager {
         prefs.saveSchedule(className, schedule)
         prefs.lastFetchMillis = System.currentTimeMillis()
 
-        if (silentSnapshot) {
+        val notifyClass = prefs.resolveNotifyClass()
+        if (silentSnapshot && notifyClass.equals(className, ignoreCase = true)) {
             val store = SharedPreferencesSnapshotStore(context)
-            ScheduleChangeDetector.saveSnapshotSilently(store, className, schedule)
+            ScheduleChangeDetector.saveSnapshotSilently(store, notifyClass, schedule)
         }
 
         if (dateStr == LocalDate.now().toString()) {
@@ -69,37 +70,62 @@ object ScheduleSyncManager {
         val store = SharedPreferencesSnapshotStore(context)
         val today = LocalDate.now()
         val trackedDates = ScheduleChangeDetector.trackedSchoolDates(today)
+        val notifyClass = prefs.resolveNotifyClass()
+        val notifySameAsMain = className.isNotBlank() && notifyClass.equals(className, ignoreCase = true)
 
         var firstResult: Result<ScheduleResponse>? = null
         val allChanges = mutableListOf<String>()
         var firstChangedDate: String? = null
 
-        for (date in trackedDates) {
-            val dateStr = date.toString()
-            val res = ScheduleApiClient.fetchSchedule(className, dateStr)
-            if (firstResult == null) {
-                firstResult = res
-            }
-            val schedule = res.getOrNull() ?: continue
-            prefs.saveSchedule(className, schedule)
-            prefs.lastFetchMillis = System.currentTimeMillis()
+        if (className.isNotBlank()) {
+            for (date in trackedDates) {
+                val dateStr = date.toString()
+                val res = ScheduleApiClient.fetchSchedule(className, dateStr)
+                if (firstResult == null) {
+                    firstResult = res
+                }
+                val schedule = res.getOrNull() ?: continue
+                prefs.saveSchedule(className, schedule)
+                prefs.lastFetchMillis = System.currentTimeMillis()
 
-            val dayChanges = ScheduleChangeDetector.detectAndUpdate(store, className, schedule, today)
-            if (dayChanges.isNotEmpty()) {
-                if (firstChangedDate == null) firstChangedDate = dateStr
-                allChanges.addAll(dayChanges)
-            }
+                if (notifySameAsMain) {
+                    val dayChanges = ScheduleChangeDetector.detectAndUpdate(store, notifyClass, schedule, today)
+                    if (dayChanges.isNotEmpty()) {
+                        if (firstChangedDate == null) firstChangedDate = dateStr
+                        allChanges.addAll(dayChanges)
+                    }
+                }
 
-            if (date == today) {
-                scheduleNextBellAlarm(context, schedule)
-                BellNotificationHelper.updateNotification(context)
+                if (date == today) {
+                    scheduleNextBellAlarm(context, schedule)
+                    BellNotificationHelper.updateNotification(context)
+                }
+            }
+            ScheduleWidgetProvider.notifyAllWidgets(context)
+        }
+
+        if (notifyClass.isNotBlank() && !notifySameAsMain) {
+            for (date in trackedDates) {
+                val dateStr = date.toString()
+                val res = ScheduleApiClient.fetchSchedule(notifyClass, dateStr)
+                if (firstResult == null) {
+                    firstResult = res
+                }
+                val schedule = res.getOrNull() ?: continue
+                prefs.saveSchedule(notifyClass, schedule)
+
+                val dayChanges = ScheduleChangeDetector.detectAndUpdate(store, notifyClass, schedule, today)
+                if (dayChanges.isNotEmpty()) {
+                    if (firstChangedDate == null) firstChangedDate = dateStr
+                    allChanges.addAll(dayChanges)
+                }
             }
         }
 
-        ScheduleWidgetProvider.notifyAllWidgets(context)
-
-        if (prefs.changeNotificationsEnabled && allChanges.isNotEmpty() && firstChangedDate != null) {
-            ScheduleChangeNotifier.showChanges(context, className, allChanges, firstChangedDate)
+        if (prefs.changeNotificationsEnabled && notifyClass.isNotBlank() &&
+            allChanges.isNotEmpty() && firstChangedDate != null
+        ) {
+            ScheduleChangeNotifier.showChanges(context, notifyClass, allChanges, firstChangedDate)
         }
 
         return firstResult ?: Result.failure(IllegalStateException("No dates synced"))

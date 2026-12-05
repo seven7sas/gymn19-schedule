@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import ru.gymn19.schedulewidget.data.LessonItem
+import ru.gymn19.schedulewidget.data.SchedulePrefs
 import ru.gymn19.schedulewidget.data.ScheduleResponse
 import ru.gymn19.schedulewidget.util.DaySnapshot
 import ru.gymn19.schedulewidget.util.ScheduleChangeDetector
@@ -19,6 +20,11 @@ class ScheduleChangeDetectorTest {
 
         override fun saveSnapshot(className: String, dateStr: String, snapshot: DaySnapshot) {
             map["${className.lowercase()}_$dateStr"] = snapshot
+        }
+
+        override fun clearClassSnapshots(className: String) {
+            val prefix = "${className.trim().lowercase()}_"
+            map.keys.removeIf { it.startsWith(prefix) }
         }
 
         override fun pruneOlderThan(cutoffDate: LocalDate) {
@@ -137,5 +143,39 @@ class ScheduleChangeDetectorTest {
         assertEquals(2, diff.size)
         assertTrue(diff.any { it.contains("Освобождение класса: Олимпиада") })
         assertTrue(diff.any { it.contains("Короткие звонки") })
+    }
+
+    @Test
+    fun resolveNotifyClassFallsBackToSelectedClass() {
+        assertEquals("9а", SchedulePrefs.resolveNotifyClass(null, "9а"))
+        assertEquals("9а", SchedulePrefs.resolveNotifyClass("   ", " 9а "))
+        assertEquals("9б", SchedulePrefs.resolveNotifyClass(" 9б ", "9а"))
+    }
+
+    @Test
+    fun clearingSnapshotsMakesNextDetectionSilent() {
+        val store = InMemorySnapshotStore()
+        val today = LocalDate.of(2026, 12, 7)
+
+        val old9b = ScheduleResponse(
+            className = "9б",
+            date = "2026-12-07",
+            dayName = "Понедельник",
+            lessons = listOf(
+                LessonItem(1, "Алгебра", "304", "08:00–08:45", replaced = false, cancelled = false)
+            )
+        )
+        assertTrue(ScheduleChangeDetector.detectAndUpdate(store, "9б", old9b, today).isEmpty())
+
+        // User switches notifyClassName to 9б -> stale snapshots cleared
+        store.clearClassSnapshots("9б")
+
+        // Next run sees a substitution in 9б, but because baseline was cleared, it saves silently
+        val new9b = old9b.copy(
+            lessons = listOf(
+                LessonItem(1, "Физика", "212", "08:00–08:45", replaced = true, cancelled = false)
+            )
+        )
+        assertTrue(ScheduleChangeDetector.detectAndUpdate(store, "9б", new9b, today).isEmpty())
     }
 }

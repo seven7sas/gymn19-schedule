@@ -17,6 +17,7 @@ object ScheduleChangeNotifier {
     private const val CHANNEL_ID = "schedule_changes_channel"
     private const val NOTIFICATION_ID = 1903
     const val EXTRA_TARGET_DATE = "extra_target_date"
+    const val EXTRA_TARGET_CLASS = "extra_target_class"
 
     fun showChanges(
         context: Context,
@@ -40,6 +41,7 @@ object ScheduleChangeNotifier {
         val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(EXTRA_TARGET_DATE, firstChangedDate)
+            putExtra(EXTRA_TARGET_CLASS, className)
         }
         val pi = PendingIntent.getActivity(
             context,
