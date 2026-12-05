@@ -41,37 +41,40 @@
                 android:textSize="12sp" />
         </LinearLayout>
 
-        <com.google.android.material.button.MaterialButton
+        <ImageButton
             android:id="@+id/btnDirectory"
-            style="@style/Widget.Material3.Button.IconButton.Outlined"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
-            android:layout_marginEnd="6dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/bg_icon_button"
             android:contentDescription="Справочник"
-            app:icon="@drawable/ic_search"
-            app:iconTint="@color/text_primary"
-            app:strokeColor="@color/card_stroke" />
+            android:foreground="?attr/selectableItemBackgroundBorderless"
+            android:padding="9dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_search" />
 
-        <com.google.android.material.button.MaterialButton
+        <ImageButton
             android:id="@+id/btnRefresh"
-            style="@style/Widget.Material3.Button.IconButton.Outlined"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
-            android:layout_marginEnd="6dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:layout_marginEnd="8dp"
+            android:background="@drawable/bg_icon_button"
             android:contentDescription="@string/refresh"
-            app:icon="@drawable/ic_refresh"
-            app:iconTint="@color/text_primary"
-            app:strokeColor="@color/card_stroke" />
+            android:foreground="?attr/selectableItemBackgroundBorderless"
+            android:padding="9dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_refresh" />
 
-        <com.google.android.material.button.MaterialButton
+        <ImageButton
             android:id="@+id/btnSettings"
-            style="@style/Widget.Material3.Button.IconButton.Outlined"
-            android:layout_width="42dp"
-            android:layout_height="42dp"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
+            android:background="@drawable/bg_icon_button"
             android:contentDescription="Настройки"
-            app:icon="@drawable/ic_settings"
-            app:iconTint="@color/text_primary"
-            app:strokeColor="@color/card_stroke" />
+            android:foreground="?attr/selectableItemBackgroundBorderless"
+            android:padding="9dp"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_settings" />
     </LinearLayout>
 
     <!-- Class selector -->

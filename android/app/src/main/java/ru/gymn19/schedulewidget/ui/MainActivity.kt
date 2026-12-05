@@ -47,6 +47,8 @@ class MainActivity : AppCompatActivity() {
 
     private var selectedDayIndex: Int = 0
     private lateinit var dayButtons: List<MaterialButton>
+    private var isFetching = false
+    private var activeToast: Toast? = null
 
     private val requestNotificationPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -214,19 +216,21 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.btnRefresh.setOnClickListener {
+            if (isFetching) return@setOnClickListener
             val selected = binding.actvClass.text?.toString()?.trim().orEmpty()
             if (selected.isBlank()) {
-                Toast.makeText(this, R.string.empty_no_class, Toast.LENGTH_SHORT).show()
+                showSingleToast(getString(R.string.empty_no_class))
                 return@setOnClickListener
             }
             if (!selected.equals(prefs.selectedClass, ignoreCase = true)) {
                 onClassChosen(selected)
                 return@setOnClickListener
             }
-            if (!prefs.canManualFetch()) {
+            val waitSec = prefs.remainingCooldownSeconds()
+            if (waitSec > 0L) {
                 renderFromCache()
                 ScheduleWidgetProvider.notifyAllWidgets(this)
-                Toast.makeText(this, "Данные обновлены недавно (кэш)", Toast.LENGTH_SHORT).show()
+                showSingleToast("Подождите $waitSec сек перед следующим обновлением")
                 return@setOnClickListener
             }
             fetchSelectedDay(forceIgnoreCooldown = true)
@@ -307,6 +311,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun fetchSelectedDay(forceIgnoreCooldown: Boolean) {
+        if (isFetching) return
         val selected = prefs.selectedClass
         if (selected.isBlank()) return
         val targetDate = ScheduleDateHelper.dateForIndex(selectedDayIndex)
@@ -317,16 +322,31 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
+        isFetching = true
+        prefs.recordManualAttempt()
+        binding.btnRefresh.isEnabled = false
+        binding.btnRefresh.alpha = 0.45f
         binding.progressBar.visibility = View.VISIBLE
         uiScope.launch {
-            val result = ScheduleSyncManager.syncClassDate(this@MainActivity, selected, dateStr)
-            binding.progressBar.visibility = View.GONE
-            result.onSuccess {
-                renderFromCache()
-            }.onFailure { err ->
-                renderFromCache(offlineError = err.message)
+            try {
+                val result = ScheduleSyncManager.syncClassDate(this@MainActivity, selected, dateStr)
+                result.onSuccess {
+                    renderFromCache()
+                }.onFailure { err ->
+                    renderFromCache(offlineError = err.message)
+                }
+            } finally {
+                isFetching = false
+                binding.btnRefresh.isEnabled = true
+                binding.btnRefresh.alpha = 1.0f
+                binding.progressBar.visibility = View.GONE
             }
         }
+    }
+
+    private fun showSingleToast(message: String) {
+        activeToast?.cancel()
+        activeToast = Toast.makeText(this, message, Toast.LENGTH_SHORT).also { it.show() }
     }
 
     private fun renderFromCache(offlineError: String? = null) {

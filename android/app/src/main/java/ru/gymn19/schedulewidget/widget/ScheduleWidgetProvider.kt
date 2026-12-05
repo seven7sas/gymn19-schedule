@@ -56,6 +56,7 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
                     notifyAllWidgets(context)
                     return
                 }
+                prefs.recordManualAttempt()
                 val today = LocalDate.now()
                 val target = ScheduleDateHelper.resolveWidgetTarget(
                     prefs.getManualWidgetDayIndexToday(today),

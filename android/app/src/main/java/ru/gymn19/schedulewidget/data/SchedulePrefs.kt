@@ -20,6 +20,10 @@ class SchedulePrefs(context: Context) {
         get() = prefs.getLong(KEY_LAST_FETCH_MILLIS, 0L)
         set(value) = prefs.edit().putLong(KEY_LAST_FETCH_MILLIS, value).apply()
 
+    private var lastManualAttemptMillis: Long
+        get() = prefs.getLong(KEY_LAST_MANUAL_ATTEMPT, 0L)
+        set(value) = prefs.edit().putLong(KEY_LAST_MANUAL_ATTEMPT, value).apply()
+
     var themeMode: String
         get() = prefs.getString(KEY_THEME_MODE, THEME_SYSTEM) ?: THEME_SYSTEM
         set(value) = prefs.edit().putString(KEY_THEME_MODE, value).apply()
@@ -36,8 +40,19 @@ class SchedulePrefs(context: Context) {
         get() = prefs.getLong(KEY_LAST_UPDATE_CHECK, 0L)
         set(value) = prefs.edit().putLong(KEY_LAST_UPDATE_CHECK, value).apply()
 
+    fun recordManualAttempt(nowMillis: Long = System.currentTimeMillis()) {
+        lastManualAttemptMillis = nowMillis
+    }
+
+    fun remainingCooldownSeconds(nowMillis: Long = System.currentTimeMillis()): Long {
+        val last = maxOf(lastFetchMillis, lastManualAttemptMillis)
+        val elapsed = nowMillis - last
+        if (elapsed >= MANUAL_COOLDOWN_MS) return 0L
+        return ((MANUAL_COOLDOWN_MS - elapsed + 999L) / 1000L).coerceAtLeast(1L)
+    }
+
     fun canManualFetch(nowMillis: Long = System.currentTimeMillis()): Boolean {
-        return nowMillis - lastFetchMillis >= MANUAL_COOLDOWN_MS
+        return remainingCooldownSeconds(nowMillis) == 0L
     }
 
     fun getManualWidgetDayIndexToday(today: LocalDate = LocalDate.now()): Int? {
@@ -173,6 +188,7 @@ class SchedulePrefs(context: Context) {
         private const val PREFS_NAME = "gymn19_schedule_prefs"
         private const val KEY_SELECTED_CLASS = "selected_class"
         private const val KEY_LAST_FETCH_MILLIS = "last_fetch_millis"
+        private const val KEY_LAST_MANUAL_ATTEMPT = "last_manual_attempt_millis"
         private const val KEY_CLASSES_JSON = "cached_classes_json"
         private const val KEY_TEACHERS_JSON = "cached_teachers_json"
         private const val KEY_TEACHERS_TS = "cached_teachers_ts"

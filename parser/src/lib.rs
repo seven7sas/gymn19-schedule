@@ -1,6 +1,7 @@
 pub mod merge;
 pub mod models;
 pub mod parser;
+pub mod validation;
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -10,15 +11,19 @@ use worker::*;
 
 use crate::merge::{
     LiveScheduleData, compute_free_rooms, merge_schedule, merge_teacher_schedule, moscow_today,
-    parse_date, russian_day_name,
+    russian_day_name,
 };
 use crate::models::{
     BellScheduleResponse, ClassReleasesResponse, ErrorResponse, RoomReservationsResponse, RoomSlot,
     SubstitutionsResponse, TeacherBaseLesson,
 };
 use crate::parser::{
-    extract_index_pages, find_class_file, normalize_class_key, normalize_text_key,
-    parse_class_schedule_page, parse_classes_index, parse_rooms_pages, parse_teachers_pages,
+    extract_index_pages, find_class_file, normalize_text_key, parse_class_schedule_page,
+    parse_classes_index, parse_rooms_pages, parse_teachers_pages,
+};
+use crate::validation::{
+    free_rooms_cache_key, schedule_cache_key, teacher_cache_key, validate_class_param,
+    validate_date, validate_lesson_param, validate_teacher_param,
 };
 
 const UPSTREAM_BASE: &str = "https://rasp.gymn19.ru";
@@ -27,6 +32,12 @@ const API_CACHE_TTL_SECS: u32 = 600; // 10 minutes
 
 #[event(fetch)]
 async fn main(req: Request, env: Env, _ctx: Context) -> Result<Response> {
+    match req.method() {
+        Method::Get => {}
+        Method::Options => return cors_preflight_response(),
+        _ => return method_not_allowed_response(),
+    }
+
     Router::new()
         .get_async("/", handle_schedule)
         .get_async("/api/schedule", handle_schedule)
@@ -113,17 +124,15 @@ async fn handle_teacher(req: Request, _ctx: RouteContext<()>) -> Result<Response
         }
     }
 
-    let raw_name = match name_param {
-        Some(n) if !n.trim().is_empty() => n,
-        _ => return json_error(400, "Missing required query parameter: name"),
+    let raw_name = match validate_teacher_param(name_param.as_deref()) {
+        Ok(n) => n,
+        Err(msg) => return json_error(400, &msg),
     };
 
-    let target_date = match date_param {
-        Some(d) if !d.trim().is_empty() => match parse_date(&d) {
-            Ok(parsed) => parsed,
-            Err(msg) => return json_error(400, &msg),
-        },
-        _ => moscow_today(Date::now().as_millis() as i64),
+    let today_msk = moscow_today(Date::now().as_millis() as i64);
+    let target_date = match validate_date(date_param.as_deref(), today_msk) {
+        Ok(d) => d,
+        Err(msg) => return json_error(400, &msg),
     };
 
     let date_str = target_date.to_string();
@@ -131,11 +140,7 @@ async fn handle_teacher(req: Request, _ctx: RouteContext<()>) -> Result<Response
     let name_key = normalize_text_key(&raw_name);
 
     let cache = Cache::default();
-    let cache_key = format!(
-        "https://gymn19-cache.internal/api/teacher?name={}&date={}",
-        name_key.replace(' ', "_"),
-        date_str
-    );
+    let cache_key = teacher_cache_key(&raw_name, target_date);
 
     if let Ok(Some(mut cached)) = cache.get(&cache_key, true).await {
         let _ = cached.headers_mut().set("Access-Control-Allow-Origin", "*");
@@ -203,34 +208,30 @@ async fn handle_free_rooms(req: Request, _ctx: RouteContext<()>) -> Result<Respo
     };
 
     let mut date_param: Option<String> = None;
-    let mut lesson_param: Option<u8> = None;
+    let mut lesson_raw: Option<String> = None;
     for (k, v) in url.query_pairs() {
         match k.as_ref() {
             "date" => date_param = Some(v.into_owned()),
-            "lesson" if !v.trim().is_empty() => match v.trim().parse::<u8>() {
-                Ok(n) if n > 0 => lesson_param = Some(n),
-                _ => return json_error(400, "Invalid lesson number"),
-            },
+            "lesson" => lesson_raw = Some(v.into_owned()),
             _ => {}
         }
     }
 
-    let target_date = match date_param {
-        Some(d) if !d.trim().is_empty() => match parse_date(&d) {
-            Ok(parsed) => parsed,
-            Err(msg) => return json_error(400, &msg),
-        },
-        _ => moscow_today(Date::now().as_millis() as i64),
+    let today_msk = moscow_today(Date::now().as_millis() as i64);
+    let target_date = match validate_date(date_param.as_deref(), today_msk) {
+        Ok(d) => d,
+        Err(msg) => return json_error(400, &msg),
+    };
+
+    let lesson_param = match validate_lesson_param(lesson_raw.as_deref()) {
+        Ok(n) => n,
+        Err(msg) => return json_error(400, &msg),
     };
 
     let date_str = target_date.to_string();
     let day_name = russian_day_name(target_date);
     let cache = Cache::default();
-    let cache_key = format!(
-        "https://gymn19-cache.internal/api/free-rooms?date={}&lesson={}",
-        date_str,
-        lesson_param.map_or_else(|| "all".to_string(), |n| n.to_string())
-    );
+    let cache_key = free_rooms_cache_key(target_date, lesson_param);
 
     if let Ok(Some(mut cached)) = cache.get(&cache_key, true).await {
         let _ = cached.headers_mut().set("Access-Control-Allow-Origin", "*");
@@ -288,28 +289,22 @@ async fn handle_schedule(req: Request, _ctx: RouteContext<()>) -> Result<Respons
         }
     }
 
-    let raw_class = match class_param {
-        Some(c) if !c.trim().is_empty() => c,
-        _ => return json_error(400, "Missing required query parameter: class"),
+    let raw_class = match validate_class_param(class_param.as_deref()) {
+        Ok(c) => c,
+        Err(msg) => return json_error(400, &msg),
     };
 
-    let target_date = match date_param {
-        Some(d) if !d.trim().is_empty() => match parse_date(&d) {
-            Ok(parsed) => parsed,
-            Err(msg) => return json_error(400, &msg),
-        },
-        _ => moscow_today(Date::now().as_millis() as i64),
+    let today_msk = moscow_today(Date::now().as_millis() as i64);
+    let target_date = match validate_date(date_param.as_deref(), today_msk) {
+        Ok(d) => d,
+        Err(msg) => return json_error(400, &msg),
     };
 
     let date_str = target_date.to_string();
     let day_name = russian_day_name(target_date);
-    let class_key = normalize_class_key(&raw_class);
 
     let cache = Cache::default();
-    let response_cache_key = format!(
-        "https://gymn19-cache.internal/api/schedule?class={}&date={}",
-        class_key, date_str
-    );
+    let response_cache_key = schedule_cache_key(&raw_class, target_date);
 
     if let Ok(Some(mut cached)) = cache.get(&response_cache_key, true).await {
         let _ = cached.headers_mut().set("Access-Control-Allow-Origin", "*");
@@ -334,10 +329,10 @@ async fn handle_schedule(req: Request, _ctx: RouteContext<()>) -> Result<Respons
     };
 
     let (canonical_name, base_lessons) = if day_name == "Воскресенье" {
-        (raw_class.trim().to_string(), Vec::new())
+        (raw_class.clone(), Vec::new())
     } else {
         parse_class_schedule_page(&page_html, &raw_class, day_name)
-            .unwrap_or_else(|| (raw_class.trim().to_string(), Vec::new()))
+            .unwrap_or_else(|| (raw_class.clone(), Vec::new()))
     };
 
     let (substitutions, releases, bells, reservations) = match fetch_live_data().await {
@@ -513,6 +508,22 @@ async fn fetch_json<T: DeserializeOwned>(url: &str) -> std::result::Result<T, St
         .map_err(|e| format!("Failed reading JSON from {}: {}", url, e))?;
 
     serde_json::from_slice(&bytes).map_err(|e| format!("Failed parsing JSON from {}: {}", url, e))
+}
+
+fn cors_preflight_response() -> Result<Response> {
+    let mut resp = Response::empty()?.with_status(204);
+    let headers = resp.headers_mut();
+    headers.set("Access-Control-Allow-Origin", "*")?;
+    headers.set("Access-Control-Allow-Methods", "GET, OPTIONS")?;
+    headers.set("Access-Control-Allow-Headers", "Content-Type")?;
+    headers.set("Access-Control-Max-Age", "86400")?;
+    Ok(resp)
+}
+
+fn method_not_allowed_response() -> Result<Response> {
+    let mut resp = json_error(405, "Method not allowed")?;
+    resp.headers_mut().set("Allow", "GET, OPTIONS")?;
+    Ok(resp)
 }
 
 fn json_error(status: u16, message: &str) -> Result<Response> {

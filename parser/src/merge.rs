@@ -49,11 +49,6 @@ pub fn moscow_today(now_millis: i64) -> NaiveDate {
     (utc + Duration::hours(3)).date_naive()
 }
 
-pub fn parse_date(date_str: &str) -> Result<NaiveDate, String> {
-    NaiveDate::parse_from_str(date_str.trim(), "%Y-%m-%d")
-        .map_err(|_| format!("Invalid date format '{}', expected YYYY-MM-DD", date_str))
-}
-
 pub fn russian_day_name(date: NaiveDate) -> &'static str {
     match date.weekday() {
         Weekday::Mon => "Понедельник",
