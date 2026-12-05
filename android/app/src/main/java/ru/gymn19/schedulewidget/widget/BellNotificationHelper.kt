@@ -14,7 +14,6 @@ import ru.gymn19.schedulewidget.R
 import ru.gymn19.schedulewidget.data.SchedulePrefs
 import ru.gymn19.schedulewidget.data.ScheduleTimeHelper
 import ru.gymn19.schedulewidget.ui.MainActivity
-import ru.gymn19.schedulewidget.util.SubgroupFilterManager
 import java.time.DayOfWeek
 import java.time.LocalDate
 
@@ -52,8 +51,7 @@ object BellNotificationHelper {
             return
         }
 
-        val filtered = SubgroupFilterManager.applyFilter(schedule.lessons, prefs)
-        val status = ScheduleTimeHelper.computeBellStatus(filtered, todayStr, today)
+        val status = ScheduleTimeHelper.computeBellStatus(schedule.lessons, todayStr, today)
         val targetMillis = status?.targetEndMillis
         if (status == null || targetMillis == null) {
             manager.cancel(NOTIFICATION_ID)

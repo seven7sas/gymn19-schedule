@@ -57,7 +57,7 @@ class LessonsAdapter : RecyclerView.Adapter<LessonsAdapter.LessonViewHolder>() {
                 binding.tvRoom.setTextColor(ContextCompat.getColor(ctx, R.color.text_primary))
                 if (item.room.isNotBlank()) {
                     binding.tvRoom.visibility = View.VISIBLE
-                    binding.tvRoom.text = "каб. ${item.room}"
+                    binding.tvRoom.text = item.room
                 } else {
                     binding.tvRoom.visibility = View.GONE
                 }

@@ -13,7 +13,6 @@ import ru.gymn19.schedulewidget.data.LessonTimingState
 import ru.gymn19.schedulewidget.data.SchedulePrefs
 import ru.gymn19.schedulewidget.data.ScheduleTimeHelper
 import ru.gymn19.schedulewidget.util.ScheduleDateHelper
-import ru.gymn19.schedulewidget.util.SubgroupFilterManager
 import java.time.LocalDate
 
 class ScheduleWidgetService : RemoteViewsService() {
@@ -63,7 +62,7 @@ private class ScheduleRemoteViewsFactory(
             return
         }
 
-        lessons = SubgroupFilterManager.applyFilter(schedule.lessons, prefs)
+        lessons = schedule.lessons
         timingStates = if (!target.isAutoTomorrow && ScheduleDateHelper.isRealToday(target.date, today)) {
             ScheduleTimeHelper.computeTimingStates(lessons, schedule.date, today)
         } else {

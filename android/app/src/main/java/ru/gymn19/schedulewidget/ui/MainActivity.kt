@@ -3,17 +3,14 @@ package ru.gymn19.schedulewidget.ui
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.content.res.ColorStateList
+import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
 import android.view.View
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.ArrayAdapter
-import android.widget.LinearLayout
-import android.widget.RadioButton
-import android.widget.RadioGroup
-import android.widget.ScrollView
-import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
@@ -21,7 +18,6 @@ import androidx.core.content.ContextCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.button.MaterialButton
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -36,7 +32,6 @@ import ru.gymn19.schedulewidget.databinding.DialogSettingsBinding
 import ru.gymn19.schedulewidget.network.ScheduleApiClient
 import ru.gymn19.schedulewidget.util.BackgroundSettingsHelper
 import ru.gymn19.schedulewidget.util.ScheduleDateHelper
-import ru.gymn19.schedulewidget.util.SubgroupFilterManager
 import ru.gymn19.schedulewidget.util.UpdateManager
 import ru.gymn19.schedulewidget.widget.BellNotificationHelper
 import ru.gymn19.schedulewidget.widget.ScheduleSyncManager
@@ -161,35 +156,55 @@ class MainActivity : AppCompatActivity() {
             binding.btnDay4,
             binding.btnDay5
         )
-        updateWeekTabLabels()
+        updateWeekTabStyles()
 
-        binding.toggleWeekDays.check(dayButtons[selectedDayIndex].id)
-        binding.toggleWeekDays.addOnButtonCheckedListener { _, checkedId, isChecked ->
-            if (!isChecked) return@addOnButtonCheckedListener
-            val idx = dayButtons.indexOfFirst { it.id == checkedId }
-            if (idx >= 0) {
-                selectedDayIndex = idx
-                renderFromCache()
-                val dateStr = ScheduleDateHelper.dateForIndex(idx).toString()
-                val cls = prefs.selectedClass
-                if (cls.isNotBlank() && !prefs.isScheduleFresh(cls, dateStr)) {
-                    fetchSelectedDay(forceIgnoreCooldown = true)
-                }
-            }
+        dayButtons.forEachIndexed { idx, btn ->
+            btn.setOnClickListener { selectDay(idx) }
         }
 
         binding.btnJumpToday.setOnClickListener {
-            val todayIdx = ScheduleDateHelper.defaultDayIndex()
-            selectedDayIndex = todayIdx
-            binding.toggleWeekDays.check(dayButtons[todayIdx].id)
+            selectDay(ScheduleDateHelper.defaultDayIndex())
         }
     }
 
-    private fun updateWeekTabLabels() {
+    private fun selectDay(idx: Int) {
+        selectedDayIndex = idx.coerceIn(0, 5)
+        updateWeekTabStyles()
+        renderFromCache()
+        val dateStr = ScheduleDateHelper.dateForIndex(selectedDayIndex).toString()
+        val cls = prefs.selectedClass
+        if (cls.isNotBlank() && !prefs.isScheduleFresh(cls, dateStr)) {
+            fetchSelectedDay(forceIgnoreCooldown = true)
+        }
+    }
+
+    private fun updateWeekTabStyles() {
         val todayIdx = ScheduleDateHelper.realTodayIndex()
+        val activeBg = ContextCompat.getColor(this, R.color.bg_card_active)
+        val accentColor = ContextCompat.getColor(this, R.color.accent_primary)
+        val primaryColor = ContextCompat.getColor(this, R.color.text_primary)
+        val secondaryColor = ContextCompat.getColor(this, R.color.text_secondary)
+
         dayButtons.forEachIndexed { idx, btn ->
             val base = ScheduleDateHelper.SHORT_DAY_NAMES[idx]
-            btn.text = if (todayIdx == idx) "•$base" else base
+            val isToday = todayIdx == idx
+            val isSelected = idx == selectedDayIndex
+
+            btn.text = if (isToday) "•$base" else base
+            when {
+                isSelected -> {
+                    btn.backgroundTintList = ColorStateList.valueOf(activeBg)
+                    btn.setTextColor(accentColor)
+                }
+                isToday -> {
+                    btn.backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+                    btn.setTextColor(primaryColor)
+                }
+                else -> {
+                    btn.backgroundTintList = ColorStateList.valueOf(Color.TRANSPARENT)
+                    btn.setTextColor(secondaryColor)
+                }
+            }
         }
     }
 
@@ -266,11 +281,6 @@ class MainActivity : AppCompatActivity() {
             BellNotificationHelper.updateNotification(this)
         }
 
-        sb.btnSubgroups.setOnClickListener {
-            dialog.dismiss()
-            showSubgroupsDialog()
-        }
-
         sb.btnBatterySettings.setOnClickListener {
             if (!BackgroundSettingsHelper.openBestBackgroundSettings(this)) {
                 Toast.makeText(this, "Не удалось открыть настройки", Toast.LENGTH_SHORT).show()
@@ -283,79 +293,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         dialog.show()
-    }
-
-    private fun showSubgroupsDialog() {
-        val cls = prefs.selectedClass
-        if (cls.isBlank()) {
-            Toast.makeText(this, R.string.empty_no_class, Toast.LENGTH_SHORT).show()
-            return
-        }
-        val schedules = prefs.getAllCachedSchedulesForClass(cls)
-        val pairs = SubgroupFilterManager.extractSubgroupPairs(schedules)
-        if (pairs.isEmpty()) {
-            Toast.makeText(this, "Делений на подгруппы в кэше не найдено", Toast.LENGTH_SHORT).show()
-            return
-        }
-
-        val currentChoices = prefs.getSubgroupChoices().toMutableMap()
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(48, 24, 48, 12)
-        }
-
-        val groups = mutableListOf<Pair<String, RadioGroup>>()
-        for (pairStr in pairs) {
-            val parts = SubgroupFilterManager.splitTwoParts(pairStr) ?: continue
-            val title = TextView(this).apply {
-                text = pairStr
-                textSize = 14f
-                setPadding(0, 16, 0, 6)
-            }
-            val rg = RadioGroup(this).apply {
-                orientation = RadioGroup.HORIZONTAL
-            }
-            val options = listOf("Обе" to 0, "1: ${parts.first}" to 1, "2: ${parts.second}" to 2)
-            val selectedVal = currentChoices[pairStr] ?: 0
-            for ((label, value) in options) {
-                val rb = RadioButton(this).apply {
-                    text = label
-                    id = View.generateViewId()
-                    tag = value
-                    textSize = 12f
-                }
-                rg.addView(rb)
-                if (value == selectedVal) rg.check(rb.id)
-            }
-            container.addView(title)
-            container.addView(rg)
-            groups.add(pairStr to rg)
-        }
-
-        val scroll = ScrollView(this).apply { addView(container) }
-        MaterialAlertDialogBuilder(this)
-            .setTitle("Мои подгруппы")
-            .setView(scroll)
-            .setPositiveButton("Сохранить") { _, _ ->
-                val updated = mutableMapOf<String, Int>()
-                for ((pairStr, rg) in groups) {
-                    val checked = rg.findViewById<RadioButton>(rg.checkedRadioButtonId)
-                    val valInt = (checked?.tag as? Int) ?: 0
-                    if (valInt in 1..2) updated[pairStr] = valInt
-                }
-                prefs.saveSubgroupChoices(updated)
-                renderFromCache()
-                ScheduleWidgetProvider.notifyAllWidgets(this)
-                BellNotificationHelper.updateNotification(this)
-            }
-            .setNeutralButton("Сбросить") { _, _ ->
-                prefs.saveSubgroupChoices(emptyMap())
-                renderFromCache()
-                ScheduleWidgetProvider.notifyAllWidgets(this)
-                BellNotificationHelper.updateNotification(this)
-            }
-            .setNegativeButton("Отмена", null)
-            .show()
     }
 
     private fun loadClassesList() {
@@ -444,13 +381,12 @@ class MainActivity : AppCompatActivity() {
         binding.layoutEmpty.visibility = View.GONE
         binding.rvLessons.visibility = View.VISIBLE
 
-        val filtered = SubgroupFilterManager.applyFilter(cached.lessons, prefs)
         val timings = if (ScheduleDateHelper.isRealToday(targetDate, today)) {
-            ScheduleTimeHelper.computeTimingStates(filtered, cached.date, today)
+            ScheduleTimeHelper.computeTimingStates(cached.lessons, cached.date, today)
         } else {
             emptyMap()
         }
-        adapter.submitList(filtered, timings)
+        adapter.submitList(cached.lessons, timings)
     }
 
     private fun showEmpty(title: String, subtitle: String) {

@@ -7,7 +7,6 @@ import org.junit.Test
 import ru.gymn19.schedulewidget.data.LessonItem
 import ru.gymn19.schedulewidget.data.ScheduleResponse
 import ru.gymn19.schedulewidget.util.ScheduleDateHelper
-import ru.gymn19.schedulewidget.util.SubgroupFilterManager
 import ru.gymn19.schedulewidget.util.UpdateManager
 import java.time.LocalDate
 import java.time.LocalTime
@@ -50,24 +49,6 @@ class ScheduleFeaturesTest {
         )
         assertFalse(during.isAutoTomorrow)
         assertEquals(saturday, during.date)
-    }
-
-    @Test
-    fun subgroupFilterSelectsSubjectAndRoom() {
-        val lessons = listOf(
-            LessonItem(1, "Информатика / Англ.язык", "211а / 218", "08:00–08:45", false),
-            LessonItem(2, "Технология", "Техн.мальчики / Техн.девочки", "08:50–09:35", false)
-        )
-        val choices = mapOf(
-            "Информатика / Англ.язык" to 2,
-            "211а / 218" to 2,
-            "Техн.мальчики / Техн.девочки" to 1
-        )
-        val filtered = SubgroupFilterManager.applyFilter(lessons, choices)
-        assertEquals("Англ.язык", filtered[0].subject)
-        assertEquals("218", filtered[0].room)
-        assertEquals("Технология", filtered[1].subject)
-        assertEquals("Техн.мальчики", filtered[1].room)
     }
 
     @Test

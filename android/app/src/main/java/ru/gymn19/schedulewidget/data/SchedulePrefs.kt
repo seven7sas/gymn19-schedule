@@ -3,7 +3,6 @@ package ru.gymn19.schedulewidget.data
 import android.content.Context
 import android.content.SharedPreferences
 import org.json.JSONArray
-import org.json.JSONObject
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -113,14 +112,6 @@ class SchedulePrefs(context: Context) {
         return ScheduleResponse.fromJsonString(raw)
     }
 
-    fun getAllCachedSchedulesForClass(className: String): List<ScheduleResponse> {
-        if (className.isBlank()) return emptyList()
-        val prefix = "sched_${normKey(className)}_"
-        return prefs.all.entries
-            .filter { it.key.startsWith(prefix) && it.value is String }
-            .mapNotNull { ScheduleResponse.fromJsonString(it.value as String) }
-    }
-
     fun isScheduleFresh(
         className: String,
         dateStr: String,
@@ -171,26 +162,6 @@ class SchedulePrefs(context: Context) {
         return FreeRoomsResponse.fromJsonString(raw)
     }
 
-    fun getSubgroupChoices(): Map<String, Int> {
-        val raw = prefs.getString(KEY_SUBGROUP_CHOICES, null) ?: return emptyMap()
-        return runCatching {
-            val obj = JSONObject(raw)
-            buildMap {
-                for (key in obj.keys()) {
-                    put(key, obj.optInt(key, 0).coerceIn(0, 2))
-                }
-            }
-        }.getOrDefault(emptyMap())
-    }
-
-    fun saveSubgroupChoices(choices: Map<String, Int>) {
-        val obj = JSONObject()
-        for ((k, v) in choices) {
-            if (v in 1..2) obj.put(k, v)
-        }
-        prefs.edit().putString(KEY_SUBGROUP_CHOICES, obj.toString()).apply()
-    }
-
     fun formatLastUpdateTime(): String {
         val ts = lastFetchMillis
         if (ts <= 0L) return "--:--"
@@ -211,7 +182,6 @@ class SchedulePrefs(context: Context) {
         private const val KEY_AUTO_TOMORROW = "auto_tomorrow_enabled"
         private const val KEY_BELL_COUNTDOWN = "bell_countdown_enabled"
         private const val KEY_LAST_UPDATE_CHECK = "last_update_check_millis"
-        private const val KEY_SUBGROUP_CHOICES = "subgroup_choices_json"
 
         const val THEME_SYSTEM = "system"
         const val THEME_LIGHT = "light"

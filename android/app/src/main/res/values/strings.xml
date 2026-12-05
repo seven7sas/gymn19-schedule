@@ -3,7 +3,7 @@
     <string name="app_name">Расписание 19</string>
     <string name="widget_description">Расписание уроков Гимназии №19 на рабочем столе</string>
     <string name="today">Сегодня</string>
-    <string name="select_class_hint">Класс (например, 9а)</string>
+    <string name="select_class_hint">Класс</string>
     <string name="refresh">Обновить</string>
     <string name="background_work_title">Фоновая работа</string>
     <string name="background_work_desc">Если виджет перестал обновляться сам, отключите ограничения батареи для приложения</string>

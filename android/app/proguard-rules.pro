@@ -2,7 +2,6 @@
 -keep class ru.gymn19.schedulewidget.Gymn19App { *; }
 -keep class ru.gymn19.schedulewidget.util.ScheduleDateHelper { *; }
 -keep class ru.gymn19.schedulewidget.util.BackgroundSettingsHelper { *; }
--keep class ru.gymn19.schedulewidget.util.SubgroupFilterManager { *; }
 -keep class ru.gymn19.schedulewidget.util.UpdateManager { *; }
 -keep class ru.gymn19.schedulewidget.widget.BellNotificationHelper { *; }
 -keep class androidx.core.content.FileProvider { *; }
