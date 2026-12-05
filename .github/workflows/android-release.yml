@@ -44,7 +44,7 @@ jobs:
         run: ./gradlew test
 
       - name: Decode release keystore if provided
-        if: env.KEYSTORE_BASE64 != ''
+        if: ${{ secrets.KEYSTORE_BASE64 != '' }}
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
         run: echo "$KEYSTORE_BASE64" | base64 -d > release-keystore.jks
@@ -56,6 +56,10 @@ jobs:
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: ./gradlew assembleRelease
+
+      - name: Clean up temporary keystore
+        if: always()
+        run: rm -f release-keystore.jks
 
       - name: Upload Release APK artifact
         uses: actions/upload-artifact@v4

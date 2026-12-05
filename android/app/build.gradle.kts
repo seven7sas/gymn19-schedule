@@ -1,7 +1,32 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
 }
+
+val localProps = Properties().apply {
+    val file = rootProject.file("local.properties")
+    if (file.exists()) {
+        file.inputStream().use { load(it) }
+    }
+}
+
+fun resolveSigningProp(envKey: String, propKey: String): String? {
+    return System.getenv(envKey)?.takeIf { it.isNotBlank() }
+        ?: localProps.getProperty(propKey)?.takeIf { it.isNotBlank() }
+}
+
+val releaseStoreFilePath = resolveSigningProp("KEYSTORE_FILE", "release.storeFile")
+val releaseStorePassword = resolveSigningProp("KEYSTORE_PASSWORD", "release.storePassword")
+val releaseKeyAlias = resolveSigningProp("KEY_ALIAS", "release.keyAlias")
+val releaseKeyPassword = resolveSigningProp("KEY_PASSWORD", "release.keyPassword")
+val releaseKeystoreFile = releaseStoreFilePath?.let { file(it) }
+val hasReleaseSigning = releaseKeystoreFile != null &&
+    releaseKeystoreFile.exists() &&
+    !releaseStorePassword.isNullOrBlank() &&
+    !releaseKeyAlias.isNullOrBlank() &&
+    !releaseKeyPassword.isNullOrBlank()
 
 android {
     namespace = "ru.gymn19.schedulewidget"
@@ -11,19 +36,18 @@ android {
         applicationId = "ru.gymn19.schedulewidget"
         minSdk = 26
         targetSdk = 35
-        versionCode = 2
-        versionName = "1.0.1"
+        versionCode = 3
+        versionName = "1.0.2"
         buildConfigField("String", "GITHUB_REPO", "\"seven7sas/gymn19-schedule\"")
     }
 
     signingConfigs {
         create("release") {
-            val keystorePath = System.getenv("KEYSTORE_FILE")
-            if (!keystorePath.isNullOrBlank()) {
-                storeFile = file(keystorePath)
-                storePassword = System.getenv("KEYSTORE_PASSWORD")
-                keyAlias = System.getenv("KEY_ALIAS")
-                keyPassword = System.getenv("KEY_PASSWORD")
+            if (hasReleaseSigning) {
+                storeFile = releaseKeystoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
             }
         }
     }
@@ -32,8 +56,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            val hasReleaseKeystore = !System.getenv("KEYSTORE_FILE").isNullOrBlank()
-            signingConfig = if (hasReleaseKeystore) {
+            signingConfig = if (hasReleaseSigning) {
                 signingConfigs.getByName("release")
             } else {
                 signingConfigs.getByName("debug")

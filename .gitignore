@@ -14,12 +14,14 @@
 /android/build/
 /android/*/build/
 /android/local.properties
+local.properties
 *.apk
 *.ap_
 *.aab
 *.dex
 *.jks
 *.keystore
+release-keystore.jks
 captures/
 
 # JetBrains IDEA / Android Studio / VS Code
