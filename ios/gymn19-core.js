@@ -1,5 +1,5 @@
 // GYMN19_CORE
-const SCRIPT_VERSION = "1.0.0";
+const SCRIPT_VERSION = "1.0.1";
 const CORE_RAW_URL = "https://raw.githubusercontent.com/seven7sas/gymn19-schedule/master/ios/gymn19-core.js";
 // ================= БАЗОВЫЕ КОНСТАНТЫ =================
 const API_BASE = "https://gymn19-schedule-parser.gymn19.workers.dev";
@@ -7,7 +7,7 @@ const DEFAULT_CONFIG = {
   className: "9а",           // Основной класс (виджет может переопределить через Parameter)
   notifyClassName: "",       // Пусто = как основной класс; иначе отслеживает замены указанного класса
   theme: "system",           // "system" | "light" | "dark"
-  accent: "rose",            // "rose" | "blue" | "green" | "mono"
+  accent: "mono",            // "mono"
   autoNextDay: true,         // Переключать виджет на следующий учебный день после уроков
   notifications: true,       // Пуш при новой замене, отмене или коротком дне
   showEndTimeInWidget: true, // В виджете показывать "08:00–08:45" вместо "08:00"
@@ -23,42 +23,6 @@ const MONTHS_SHORT = ["янв.", "фев.", "мар.", "апр.", "мая", "и�
 // ================= ПАЛИТРЫ =================
 
 const PALETTES = {
-  rose: {
-    name: "Бордовый",
-    swatch: "#8C3B3E",
-    light: {
-      bg: "#F6F3F3", card: "#FFFFFF", pill: "#EEE8E8", text: "#1C1919", muted: "#736868",
-      activeBg: "#EBD9D9", activeFg: "#8C3B3E", subBg: "#FDECEC", subFg: "#B3261E", cancelled: "#9E9393"
-    },
-    dark: {
-      bg: "#141111", card: "#241D1D", pill: "#362B2B", text: "#F4EEEE", muted: "#A69999",
-      activeBg: "#422D2E", activeFg: "#F2B8B5", subBg: "#3B1F22", subFg: "#F28B82", cancelled: "#7D7070"
-    }
-  },
-  blue: {
-    name: "Синий",
-    swatch: "#1D4ED8",
-    light: {
-      bg: "#F3F6FB", card: "#FFFFFF", pill: "#E6ECF5", text: "#111827", muted: "#64748B",
-      activeBg: "#DBEAFE", activeFg: "#1D4ED8", subBg: "#FEF3C7", subFg: "#B45309", cancelled: "#94A3B8"
-    },
-    dark: {
-      bg: "#0F131A", card: "#1A202C", pill: "#273042", text: "#F1F5F9", muted: "#94A3B8",
-      activeBg: "#1E3A5F", activeFg: "#60A5FA", subBg: "#382812", subFg: "#FBBF24", cancelled: "#64748B"
-    }
-  },
-  green: {
-    name: "Изумруд",
-    swatch: "#15803D",
-    light: {
-      bg: "#F3F7F4", card: "#FFFFFF", pill: "#E6EFE9", text: "#142018", muted: "#5F7265",
-      activeBg: "#DCFCE7", activeFg: "#15803D", subBg: "#FEF2F2", subFg: "#B91C1C", cancelled: "#8C9C91"
-    },
-    dark: {
-      bg: "#101612", card: "#1B241E", pill: "#28352C", text: "#ECF4EE", muted: "#94A89B",
-      activeBg: "#1A3D28", activeFg: "#4ADE80", subBg: "#3A1F21", subFg: "#F87171", cancelled: "#6D7E73"
-    }
-  },
   mono: {
     name: "Графит",
     swatch: "#3F3F46",
@@ -80,7 +44,7 @@ function resolveColor(lightHex, darkHex, themeMode) {
 }
 
 function getWidgetTheme(cfg) {
-  const pal = PALETTES[cfg.accent] || PALETTES.rose;
+  const pal = PALETTES[cfg.accent] || PALETTES.mono;
   const mode = cfg.theme || "system";
   const keys = ["bg", "card", "pill", "text", "muted", "activeBg", "activeFg", "subBg", "subFg", "cancelled"];
   const out = {};
@@ -937,12 +901,11 @@ async function showAppUI(targetClass, cfg, initialTarget) {
 
     <div class="section">
       <div class="section-title">Оформление</div>
-      <div class="seg seg-3" id="themeTabs" style="background:var(--bg);margin-bottom:12px;">
+      <div class="seg seg-3" id="themeTabs" style="background:var(--bg);">
         <button class="seg-btn" data-theme="system">Системная</button>
         <button class="seg-btn" data-theme="light">Светлая</button>
         <button class="seg-btn" data-theme="dark">Тёмная</button>
       </div>
-      <div class="swatches" id="accentSwatches"></div>
     </div>
 
     <div class="section">
@@ -1093,7 +1056,7 @@ async function showAppUI(targetClass, cfg, initialTarget) {
     }
 
     function applyTheme() {
-      var pal = STATE.palettes[cfg.accent] || STATE.palettes.rose;
+      var pal = STATE.palettes[cfg.accent] || STATE.palettes.mono;
       var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
       var isDark = cfg.theme === 'dark' || (cfg.theme === 'system' && prefersDark);
       var c = isDark ? pal.dark : pal.light;
@@ -1451,16 +1414,6 @@ async function showAppUI(targetClass, cfg, initialTarget) {
       document.querySelectorAll('#themeTabs button').forEach(function(b) {
         b.classList.toggle('active', b.dataset.theme === cfg.theme);
         b.onclick = function() { cfg.theme = b.dataset.theme; applyTheme(); persistConfig(); renderSettings(); };
-      });
-
-      var sw = document.getElementById('accentSwatches');
-      sw.innerHTML = Object.keys(STATE.palettes).map(function(key) {
-        var p = STATE.palettes[key];
-        return '<button class="swatch-btn' + (cfg.accent === key ? ' active' : '') + '" data-acc="' + key + '">'
-          + '<span class="swatch-dot" style="background:' + p.swatch + '"></span><span>' + esc(p.name) + '</span></button>';
-      }).join('');
-      sw.querySelectorAll('button').forEach(function(b) {
-        b.onclick = function() { cfg.accent = b.dataset.acc; applyTheme(); persistConfig(); renderSettings(); };
       });
 
       var oAuto = document.getElementById('optAutoNext');
