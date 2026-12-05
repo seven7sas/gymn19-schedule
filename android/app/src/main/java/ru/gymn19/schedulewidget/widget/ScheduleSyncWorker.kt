@@ -1,4 +1,4 @@
-package ru.gymn19.schedulewidget.sync
+package ru.gymn19.schedulewidget.widget
 
 import android.content.Context
 import androidx.work.CoroutineWorker

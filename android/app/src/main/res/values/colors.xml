@@ -12,8 +12,6 @@
     <color name="badge_bg">#EEF2F7</color>
     <color name="room_bg">#F1F5F9</color>
     <color name="widget_bg">#FFFFFF</color>
-    <color name="widget_header_bg">#F8FAFC</color>
-    <color name="widget_divider">#E6E8F0</color>
 
     <color name="widget_light_bg">#FFFFFF</color>
     <color name="widget_light_card">#FFFFFF</color>

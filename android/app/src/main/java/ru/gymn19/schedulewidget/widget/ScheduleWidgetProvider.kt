@@ -17,10 +17,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import ru.gymn19.schedulewidget.R
-import ru.gymn19.schedulewidget.data.ScheduleDateHelper
 import ru.gymn19.schedulewidget.data.SchedulePrefs
-import ru.gymn19.schedulewidget.sync.ScheduleSyncManager
 import ru.gymn19.schedulewidget.ui.MainActivity
+import ru.gymn19.schedulewidget.util.ScheduleDateHelper
 
 class ScheduleWidgetProvider : AppWidgetProvider() {
 

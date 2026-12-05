@@ -1,4 +1,4 @@
-package ru.gymn19.schedulewidget.sync
+package ru.gymn19.schedulewidget.widget
 
 import android.app.AlarmManager
 import android.app.PendingIntent
@@ -9,13 +9,11 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
-import ru.gymn19.schedulewidget.data.ScheduleDateHelper
 import ru.gymn19.schedulewidget.data.SchedulePrefs
 import ru.gymn19.schedulewidget.data.ScheduleResponse
 import ru.gymn19.schedulewidget.data.ScheduleTimeHelper
 import ru.gymn19.schedulewidget.network.ScheduleApiClient
-import ru.gymn19.schedulewidget.widget.BellAlarmReceiver
-import ru.gymn19.schedulewidget.widget.ScheduleWidgetProvider
+import ru.gymn19.schedulewidget.util.ScheduleDateHelper
 import java.time.LocalDate
 import java.time.LocalTime
 import java.util.concurrent.TimeUnit

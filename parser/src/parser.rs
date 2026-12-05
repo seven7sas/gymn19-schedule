@@ -41,7 +41,7 @@ pub fn parse_classes_index(html: &str) -> Vec<ClassIndexEntry> {
             let classes_part = body.split(" - ").next().unwrap_or(body);
             let class_names: Vec<String> = classes_part
                 .split(',')
-                .map(|s| clean_whitespace(s))
+                .map(clean_whitespace)
                 .filter(|s| !s.is_empty())
                 .collect();
             if !class_names.is_empty() {
@@ -127,13 +127,11 @@ pub fn parse_class_schedule_page(
         );
 
         let after_h2 = h2_body_start + h2_close + 5;
-        if is_matching_day {
-            if let Some(tbl_rel) = lower[after_h2..].find("<table") {
-                let tbl_start = after_h2 + tbl_rel;
-                if let Some(tbl_end_rel) = lower[tbl_start..].find("</table>") {
-                    let table_html = &html[tbl_start..tbl_start + tbl_end_rel + 8];
-                    return parse_day_table(table_html, &target_key);
-                }
+        if is_matching_day && let Some(tbl_rel) = lower[after_h2..].find("<table") {
+            let tbl_start = after_h2 + tbl_rel;
+            if let Some(tbl_end_rel) = lower[tbl_start..].find("</table>") {
+                let table_html = &html[tbl_start..tbl_start + tbl_end_rel + 8];
+                return parse_day_table(table_html, &target_key);
             }
         }
 
@@ -150,7 +148,7 @@ fn parse_day_table(table_html: &str, target_key: &str) -> Option<(String, Vec<Ba
     }
 
     // Row 0 has <TH ROWSPAN=2>#</TH> followed by <TH COLSPAN=2>ClassName</TH>...
-    let header_cells = extract_cells(&rows[0]);
+    let header_cells = extract_cells(rows[0]);
     let mut class_col_idx = None;
     let mut canonical_name = String::new();
 
@@ -174,7 +172,7 @@ fn parse_day_table(table_html: &str, target_key: &str) -> Option<(String, Vec<Ba
         if cells.is_empty() {
             continue;
         }
-        let num_str = clean_cell_html(&cells[0]);
+        let num_str = clean_cell_html(cells[0]);
         let Ok(num) = num_str.parse::<u8>() else {
             continue;
         };
@@ -284,16 +282,16 @@ pub fn clean_cell_html(raw: &str) -> String {
     let mut i = 0;
 
     while i < bytes.len() {
-        if bytes[i] == b'<' {
-            if let Some(rel_end) = raw[i..].find('>') {
-                let tag = &raw[i + 1..i + rel_end];
-                let tag_name = tag.trim().trim_start_matches('/').to_ascii_lowercase();
-                if tag_name == "br" || tag_name.starts_with("br ") || tag_name == "br/" {
-                    out.push('\n');
-                }
-                i += rel_end + 1;
-                continue;
+        if bytes[i] == b'<'
+            && let Some(rel_end) = raw[i..].find('>')
+        {
+            let tag = &raw[i + 1..i + rel_end];
+            let tag_name = tag.trim().trim_start_matches('/').to_ascii_lowercase();
+            if tag_name == "br" || tag_name.starts_with("br ") || tag_name == "br/" {
+                out.push('\n');
             }
+            i += rel_end + 1;
+            continue;
         }
         let Some(ch) = raw[i..].chars().next() else {
             break;
@@ -335,10 +333,22 @@ mod tests {
         let entries = parse_classes_index(&decoded);
 
         assert!(entries.len() >= 16);
-        assert_eq!(find_class_file(&entries, "9а").as_deref(), Some("index6.html"));
-        assert_eq!(find_class_file(&entries, "9А").as_deref(), Some("index6.html"));
-        assert_eq!(find_class_file(&entries, "9и").as_deref(), Some("index7.html"));
-        assert_eq!(find_class_file(&entries, "10 Матем").as_deref(), Some("index7.html"));
+        assert_eq!(
+            find_class_file(&entries, "9а").as_deref(),
+            Some("index6.html")
+        );
+        assert_eq!(
+            find_class_file(&entries, "9А").as_deref(),
+            Some("index6.html")
+        );
+        assert_eq!(
+            find_class_file(&entries, "9и").as_deref(),
+            Some("index7.html")
+        );
+        assert_eq!(
+            find_class_file(&entries, "10 Матем").as_deref(),
+            Some("index7.html")
+        );
     }
 
     #[test]
@@ -358,7 +368,8 @@ mod tests {
         assert_eq!(l3.subject, "Информатика / Англ.язык");
         assert_eq!(l3.room, "211а / 218");
 
-        let (name_9v, lessons_9v) = parse_class_schedule_page(&decoded, "9в", "Понедельник").unwrap();
+        let (name_9v, lessons_9v) =
+            parse_class_schedule_page(&decoded, "9в", "Понедельник").unwrap();
         assert_eq!(name_9v, "9в");
         let l2 = lessons_9v.iter().find(|l| l.num == 2).unwrap();
         assert_eq!(l2.subject, "Технология");

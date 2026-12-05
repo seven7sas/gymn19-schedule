@@ -6,7 +6,7 @@ use futures_util::future::try_join4;
 use serde::de::DeserializeOwned;
 use worker::*;
 
-use crate::merge::{merge_schedule, moscow_today, parse_date, russian_day_name};
+use crate::merge::{LiveScheduleData, merge_schedule, moscow_today, parse_date, russian_day_name};
 use crate::models::{
     BellScheduleResponse, ClassReleasesResponse, ErrorResponse, RoomReservationsResponse,
     SubstitutionsResponse,
@@ -34,9 +34,7 @@ async fn handle_classes(_req: Request, _ctx: RouteContext<()>) -> Result<Respons
     let cache_key = "https://gymn19-cache.internal/api/classes";
 
     if let Ok(Some(mut cached)) = cache.get(cache_key, true).await {
-        let _ = cached
-            .headers_mut()
-            .set("Access-Control-Allow-Origin", "*");
+        let _ = cached.headers_mut().set("Access-Control-Allow-Origin", "*");
         return Ok(cached);
     }
 
@@ -125,9 +123,7 @@ async fn handle_schedule(req: Request, _ctx: RouteContext<()>) -> Result<Respons
     );
 
     if let Ok(Some(mut cached)) = cache.get(&response_cache_key, true).await {
-        let _ = cached
-            .headers_mut()
-            .set("Access-Control-Allow-Origin", "*");
+        let _ = cached.headers_mut().set("Access-Control-Allow-Origin", "*");
         return Ok(cached);
     }
 
@@ -187,10 +183,12 @@ async fn handle_schedule(req: Request, _ctx: RouteContext<()>) -> Result<Respons
         &date_str,
         day_name,
         base_lessons,
-        &substitutions,
-        &releases,
-        &bells,
-        &reservations,
+        LiveScheduleData {
+            substitutions: &substitutions,
+            releases: &releases,
+            bells: &bells,
+            reservations: &reservations,
+        },
     );
 
     let body = match serde_json::to_string(&schedule) {
@@ -206,11 +204,11 @@ async fn handle_schedule(req: Request, _ctx: RouteContext<()>) -> Result<Respons
 }
 
 async fn fetch_cp1251_cached(url: &str, cache: &Cache) -> std::result::Result<String, String> {
-    if let Ok(Some(mut cached)) = cache.get(url, true).await {
-        if let Ok(bytes) = cached.bytes().await {
-            let (decoded, _, _) = encoding_rs::WINDOWS_1251.decode(&bytes);
-            return Ok(decoded.into_owned());
-        }
+    if let Ok(Some(mut cached)) = cache.get(url, true).await
+        && let Ok(bytes) = cached.bytes().await
+    {
+        let (decoded, _, _) = encoding_rs::WINDOWS_1251.decode(&bytes);
+        return Ok(decoded.into_owned());
     }
 
     let parsed_url = Url::parse(url).map_err(|e| format!("Invalid upstream URL {}: {}", url, e))?;
@@ -220,7 +218,7 @@ async fn fetch_cp1251_cached(url: &str, cache: &Cache) -> std::result::Result<St
         .map_err(|e| format!("Upstream fetch failed for {}: {}", url, e))?;
 
     let status = resp.status_code();
-    if status < 200 || status >= 300 {
+    if !(200..300).contains(&status) {
         return Err(format!("Upstream {} returned HTTP {}", url, status));
     }
 
@@ -252,7 +250,7 @@ async fn fetch_json<T: DeserializeOwned>(url: &str) -> std::result::Result<T, St
         .map_err(|e| format!("Upstream fetch failed for {}: {}", url, e))?;
 
     let status = resp.status_code();
-    if status < 200 || status >= 300 {
+    if !(200..300).contains(&status) {
         return Err(format!("Upstream {} returned HTTP {}", url, status));
     }
 
@@ -261,8 +259,7 @@ async fn fetch_json<T: DeserializeOwned>(url: &str) -> std::result::Result<T, St
         .await
         .map_err(|e| format!("Failed reading JSON from {}: {}", url, e))?;
 
-    serde_json::from_slice(&bytes)
-        .map_err(|e| format!("Failed parsing JSON from {}: {}", url, e))
+    serde_json::from_slice(&bytes).map_err(|e| format!("Failed parsing JSON from {}: {}", url, e))
 }
 
 fn json_error(status: u16, message: &str) -> Result<Response> {

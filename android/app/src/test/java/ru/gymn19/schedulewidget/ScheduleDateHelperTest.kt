@@ -5,7 +5,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import ru.gymn19.schedulewidget.data.ScheduleDateHelper
+import ru.gymn19.schedulewidget.util.ScheduleDateHelper
 import java.time.LocalDate
 
 class ScheduleDateHelperTest {

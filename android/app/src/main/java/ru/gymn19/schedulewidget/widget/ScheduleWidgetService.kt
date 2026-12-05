@@ -9,9 +9,9 @@ import androidx.core.content.ContextCompat
 import ru.gymn19.schedulewidget.R
 import ru.gymn19.schedulewidget.data.LessonItem
 import ru.gymn19.schedulewidget.data.LessonTimingState
-import ru.gymn19.schedulewidget.data.ScheduleDateHelper
 import ru.gymn19.schedulewidget.data.SchedulePrefs
 import ru.gymn19.schedulewidget.data.ScheduleTimeHelper
+import ru.gymn19.schedulewidget.util.ScheduleDateHelper
 
 class ScheduleWidgetService : RemoteViewsService() {
     override fun onGetViewFactory(intent: Intent): RemoteViewsFactory {

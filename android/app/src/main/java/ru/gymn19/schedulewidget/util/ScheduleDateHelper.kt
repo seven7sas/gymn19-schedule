@@ -1,4 +1,4 @@
-package ru.gymn19.schedulewidget.data
+package ru.gymn19.schedulewidget.util
 
 import java.time.DayOfWeek
 import java.time.LocalDate

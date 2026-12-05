@@ -16,12 +16,13 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import ru.gymn19.schedulewidget.Gymn19App
 import ru.gymn19.schedulewidget.R
-import ru.gymn19.schedulewidget.data.ScheduleDateHelper
 import ru.gymn19.schedulewidget.data.SchedulePrefs
 import ru.gymn19.schedulewidget.data.ScheduleTimeHelper
 import ru.gymn19.schedulewidget.databinding.ActivityMainBinding
 import ru.gymn19.schedulewidget.network.ScheduleApiClient
-import ru.gymn19.schedulewidget.sync.ScheduleSyncManager
+import ru.gymn19.schedulewidget.util.BackgroundSettingsHelper
+import ru.gymn19.schedulewidget.util.ScheduleDateHelper
+import ru.gymn19.schedulewidget.widget.ScheduleSyncManager
 import ru.gymn19.schedulewidget.widget.ScheduleWidgetProvider
 import java.time.LocalDate
 

@@ -1,7 +1,7 @@
 # Keep Application, helpers, AppWidgetProvider, RemoteViewsService, WorkManager Workers, and BroadcastReceivers
 -keep class ru.gymn19.schedulewidget.Gymn19App { *; }
--keep class ru.gymn19.schedulewidget.data.ScheduleDateHelper { *; }
--keep class ru.gymn19.schedulewidget.ui.BackgroundSettingsHelper { *; }
+-keep class ru.gymn19.schedulewidget.util.ScheduleDateHelper { *; }
+-keep class ru.gymn19.schedulewidget.util.BackgroundSettingsHelper { *; }
 -keep class * extends android.appwidget.AppWidgetProvider { *; }
 -keep class * extends android.widget.RemoteViewsService { *; }
 -keep class * extends android.widget.RemoteViewsService$RemoteViewsFactory { *; }

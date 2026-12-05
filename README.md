@@ -1,49 +1,31 @@
 # Расписание 19
 
-Монорепозиторий приложения и виджета расписания уроков **Гимназии №19 (Казань)**.
+Приложение и виджет рабочего стола Android для просмотра расписания уроков **Гимназии №19 (Казань)**, а также лёгкий бэкенд-парсер на Cloudflare Workers.
 
-## Структура проекта
+> Скачать готовый APK можно в разделе [**Releases**](../../releases).
 
-- [`parser/`](parser/) — **Cloudflare Worker на Rust** (`wasm32-unknown-unknown`), который объединяет статические HTML-таблицы расписания (`Windows-1251`) с оперативными JSON-эндпоинтами замен, звонков, освобождений классов и переносов кабинетов.
-- [`android/`](android/) — **Android-приложение и виджет** на Kotlin (XML + Material 3 + `AppWidgetProvider` / `RemoteViewsService`, без Jetpack Compose, APK ~1.8 МБ).
+## Структура репозитория
 
----
+- [`parser/`](parser/) — **Cloudflare Worker (Rust, `wasm32-unknown-unknown`)**. Объединяет статические HTML-таблицы (`Windows-1251`) с живыми JSON-эндпоинтами замен, звонков, освобождений классов и переносов кабинетов.
+- [`android/`](android/) — **Android-приложение и виджет (Kotlin, XML, Material 3)**. Без Jetpack Compose (~1.8 МБ), с поддержкой Dynamic Color, светлой/тёмной темы, выбора всей учебной недели (Пн–Сб) и двухконтурного обновления (`WorkManager` + `AlarmManager`).
 
-## Возможности
+## Локальная сборка и деплой
 
 ### Бэкенд (`parser/`)
-- `GET /api/classes` — отсортированный JSON-список всех классов и групп (кэш 6 часов).
-- `GET /api/schedule?class=9а&date=YYYY-MM-DD` (и `/`) — расписание класса на дату (по умолчанию сегодня по `UTC+3`) с учётом:
-  - подгрупп (склейка через ` / `),
-  - замен учителей, предметов, кабинетов, переносов уроков и меток вроде «Приходят ко второму»,
-  - сокращённого и обычного расписания звонков,
-  - освобождений классов и переносов кабинетов.
-- Двухуровневое кэширование через `worker::Cache` (6 ч для HTML, 10 мин для JSON) и параллельная загрузка оперативных данных (`try_join4`).
 
-### Android-приложение и виджет (`android/`)
-- Выбор класса с поиском/ручным вводом и просмотр всей учебной недели (**Пн–Сб**; в воскресенье открывается предстоящий понедельник).
-- Виджет на рабочий стол `4x2` (ресайз в обе стороны, скроллируемый `ListView`, полоска выбора дня **Пн–Сб**, подсветка текущего урока и замен).
-- Поддержка **Material You (Dynamic Color)**, системных радиусов виджета (`v31`), светлой/тёмной темы и защиты от принудительного Force Dark.
-- Экономичное двухконтурное обновление: `WorkManager` (раз в 30 мин с пропуском ночи и воскресенья) + `AlarmManager` для локальной перерисовки по звонкам без запросов в сеть.
-- Универсальный помощник перехода к настройкам фоновой работы/батареи для разных Android-оболочек.
-
----
-
-## Сборка и запуск
-
-### 1. Rust Worker (`parser/`)
-Требуются `rustup target add wasm32-unknown-unknown` и `cargo install worker-build`.
+Требуются `rustup target add wasm32-unknown-unknown` и `cargo install worker-build`:
 
 ```bash
 cd parser
 cargo test
+cargo clippy --all-targets
 worker-build --release
-npx wrangler dev       # локальный запуск
-npx wrangler deploy    # деплой на Cloudflare Workers
+npx wrangler deploy
 ```
 
-### 2. Android-приложение (`android/`)
-Требуются JDK 17 и Android SDK (API 35).
+### Android (`android/`)
+
+Требуются JDK 17 и Android SDK (API 35):
 
 ```bash
 cd android
@@ -51,9 +33,7 @@ cd android
 ./gradlew assembleRelease
 ```
 
-Готовый APK: `android/app/build/outputs/apk/release/app-release.apk`.
-
----
+Итоговый APK создаётся по пути `android/app/build/outputs/apk/release/Gymn19Schedule-v<versionName>.apk`.
 
 ## Лицензия
 

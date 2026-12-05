@@ -1,4 +1,4 @@
-package ru.gymn19.schedulewidget.ui
+package ru.gymn19.schedulewidget.util
 
 import android.content.ComponentName
 import android.content.Context

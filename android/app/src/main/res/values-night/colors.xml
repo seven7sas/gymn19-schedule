@@ -12,6 +12,4 @@
     <color name="badge_bg">#252830</color>
     <color name="room_bg">#252830</color>
     <color name="widget_bg">#1C1E24</color>
-    <color name="widget_header_bg">#17191E</color>
-    <color name="widget_divider">#2A2D36</color>
 </resources>

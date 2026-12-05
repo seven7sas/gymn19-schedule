@@ -26,6 +26,7 @@ jobs:
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
+          components: clippy, rustfmt
 
       - name: Cache Cargo dependencies
         uses: actions/cache@v4
@@ -38,8 +39,14 @@ jobs:
             parser/target/
           key: ${{ runner.os }}-cargo-${{ hashFiles('parser/Cargo.lock') }}
 
+      - name: Check formatting
+        run: cargo fmt --check
+
       - name: Run unit tests
         run: cargo test
+
+      - name: Run clippy
+        run: cargo clippy --all-targets
 
       - name: Check wasm32 target
         run: cargo check --target wasm32-unknown-unknown

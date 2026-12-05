@@ -87,17 +87,25 @@ pub fn bell_time(num: u8, date_str: &str, bells: &BellScheduleResponse) -> Strin
         .unwrap_or_else(|| "Время не задано".to_string())
 }
 
+pub struct LiveScheduleData<'a> {
+    pub substitutions: &'a SubstitutionsResponse,
+    pub releases: &'a ClassReleasesResponse,
+    pub bells: &'a BellScheduleResponse,
+    pub reservations: &'a RoomReservationsResponse,
+}
+
 /// Merges static base lessons with substitutions, room reservations, class releases, and bell times.
 pub fn merge_schedule(
     class_name: &str,
     date_str: &str,
     day_name: &str,
     base_lessons: Vec<BaseLesson>,
-    substitutions: &SubstitutionsResponse,
-    releases: &ClassReleasesResponse,
-    bells: &BellScheduleResponse,
-    reservations: &RoomReservationsResponse,
+    live: LiveScheduleData<'_>,
 ) -> ScheduleResponse {
+    let substitutions = live.substitutions;
+    let releases = live.releases;
+    let bells = live.bells;
+    let reservations = live.reservations;
     let target_key = normalize_class_key(class_name);
 
     let mut lessons: Vec<LessonItem> = base_lessons
@@ -231,9 +239,8 @@ pub fn merge_schedule(
             }
             "unresolved" => {
                 item.replaced = true;
-                item.note = Some(
-                    non_empty(&sub.reason).unwrap_or_else(|| "Требуется замена".to_string()),
-                );
+                item.note =
+                    Some(non_empty(&sub.reason).unwrap_or_else(|| "Требуется замена".to_string()));
             }
             "teacher" | "" => {
                 item.replaced = true;
@@ -255,7 +262,11 @@ pub fn merge_schedule(
     }
 
     // 3. Apply room reservations / moves
-    for res in reservations.reservations.iter().filter(|r| r.date == date_str) {
+    for res in reservations
+        .reservations
+        .iter()
+        .filter(|r| r.date == date_str)
+    {
         for mv in &res.moves {
             if mv.has_action() {
                 continue;
@@ -271,18 +282,18 @@ pub fn merge_schedule(
                 continue;
             }
 
-            if let Some(item) = lessons.iter_mut().find(|l| l.num == lesson_num) {
-                if let Some(to_room) = mv.to_room.as_deref().and_then(non_empty) {
-                    item.room = to_room;
-                    item.replaced = true;
-                    if item.note.is_none() {
-                        let note = if res.title.trim().is_empty() {
-                            "Перенос кабинета".to_string()
-                        } else {
-                            format!("Перенос кабинета ({})", res.title.trim())
-                        };
-                        item.note = Some(note);
-                    }
+            if let Some(item) = lessons.iter_mut().find(|l| l.num == lesson_num)
+                && let Some(to_room) = mv.to_room.as_deref().and_then(non_empty)
+            {
+                item.room = to_room;
+                item.replaced = true;
+                if item.note.is_none() {
+                    let note = if res.title.trim().is_empty() {
+                        "Перенос кабинета".to_string()
+                    } else {
+                        format!("Перенос кабинета ({})", res.title.trim())
+                    };
+                    item.note = Some(note);
                 }
             }
         }
@@ -296,9 +307,8 @@ pub fn merge_schedule(
     }
 
     // 5. Filter out empty slots, sort by lesson number, and fill bell times
-    lessons.retain(|l| {
-        l.replaced || !l.subject.is_empty() || !l.room.is_empty() || l.note.is_some()
-    });
+    lessons
+        .retain(|l| l.replaced || !l.subject.is_empty() || !l.room.is_empty() || l.note.is_some());
     lessons.sort_by_key(|l| l.num);
     for lesson in &mut lessons {
         lesson.time = bell_time(lesson.num, date_str, bells);
@@ -373,10 +383,12 @@ mod tests {
             "2026-12-05",
             "Суббота",
             base,
-            &subs,
-            &releases,
-            &bells,
-            &reservations,
+            LiveScheduleData {
+                substitutions: &subs,
+                releases: &releases,
+                bells: &bells,
+                reservations: &reservations,
+            },
         );
 
         assert_eq!(merged.class_name, "7и2");
@@ -432,10 +444,12 @@ mod tests {
             "2026-12-07",
             "Понедельник",
             base,
-            &SubstitutionsResponse::default(),
-            &releases,
-            &BellScheduleResponse::default(),
-            &RoomReservationsResponse::default(),
+            LiveScheduleData {
+                substitutions: &SubstitutionsResponse::default(),
+                releases: &releases,
+                bells: &BellScheduleResponse::default(),
+                reservations: &RoomReservationsResponse::default(),
+            },
         );
         assert_eq!(merged.lessons.len(), initial_count - 1);
         assert!(merged.lessons.iter().all(|l| l.num != 1));
@@ -472,10 +486,12 @@ mod tests {
             "2026-12-05",
             "Суббота",
             base,
-            &subs,
-            &ClassReleasesResponse::default(),
-            &BellScheduleResponse::default(),
-            &RoomReservationsResponse::default(),
+            LiveScheduleData {
+                substitutions: &subs,
+                releases: &ClassReleasesResponse::default(),
+                bells: &BellScheduleResponse::default(),
+                reservations: &RoomReservationsResponse::default(),
+            },
         );
 
         // Slot 1 should be removed because it was moved away and left empty
@@ -514,10 +530,12 @@ mod tests {
             "2026-12-05",
             "Суббота",
             base,
-            &SubstitutionsResponse::default(),
-            &ClassReleasesResponse::default(),
-            &BellScheduleResponse::default(),
-            &RoomReservationsResponse::default(),
+            LiveScheduleData {
+                substitutions: &SubstitutionsResponse::default(),
+                releases: &ClassReleasesResponse::default(),
+                bells: &BellScheduleResponse::default(),
+                reservations: &RoomReservationsResponse::default(),
+            },
         );
 
         assert_eq!(merged.lessons.len(), 1);

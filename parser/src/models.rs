@@ -73,7 +73,9 @@ pub struct Substitution {
 
 impl Substitution {
     pub fn effective_lesson(&self) -> u8 {
-        self.replacement_lesson.filter(|&n| n > 0).unwrap_or(self.lesson)
+        self.replacement_lesson
+            .filter(|&n| n > 0)
+            .unwrap_or(self.lesson)
     }
 
     pub fn matches_class(&self, target_key: &str, normalize: fn(&str) -> String) -> bool {
