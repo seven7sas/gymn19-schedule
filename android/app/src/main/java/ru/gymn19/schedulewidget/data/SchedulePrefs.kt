@@ -36,6 +36,10 @@ class SchedulePrefs(context: Context) {
         get() = prefs.getBoolean(KEY_BELL_COUNTDOWN, false)
         set(value) = prefs.edit().putBoolean(KEY_BELL_COUNTDOWN, value).apply()
 
+    var changeNotificationsEnabled: Boolean
+        get() = prefs.getBoolean(KEY_CHANGE_NOTIFICATIONS, false)
+        set(value) = prefs.edit().putBoolean(KEY_CHANGE_NOTIFICATIONS, value).apply()
+
     var lastUpdateCheckMillis: Long
         get() = prefs.getLong(KEY_LAST_UPDATE_CHECK, 0L)
         set(value) = prefs.edit().putLong(KEY_LAST_UPDATE_CHECK, value).apply()
@@ -197,6 +201,7 @@ class SchedulePrefs(context: Context) {
         private const val KEY_THEME_MODE = "app_theme_mode"
         private const val KEY_AUTO_TOMORROW = "auto_tomorrow_enabled"
         private const val KEY_BELL_COUNTDOWN = "bell_countdown_enabled"
+        private const val KEY_CHANGE_NOTIFICATIONS = "change_notifications_enabled"
         private const val KEY_LAST_UPDATE_CHECK = "last_update_check_millis"
 
         const val THEME_SYSTEM = "system"

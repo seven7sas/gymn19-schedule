@@ -13,9 +13,9 @@ import ru.gymn19.schedulewidget.data.SchedulePrefs
 import ru.gymn19.schedulewidget.data.ScheduleResponse
 import ru.gymn19.schedulewidget.data.ScheduleTimeHelper
 import ru.gymn19.schedulewidget.network.ScheduleApiClient
-import ru.gymn19.schedulewidget.util.ScheduleDateHelper
+import ru.gymn19.schedulewidget.util.ScheduleChangeDetector
+import ru.gymn19.schedulewidget.util.SharedPreferencesSnapshotStore
 import java.time.LocalDate
-import java.time.LocalTime
 import java.util.concurrent.TimeUnit
 
 object ScheduleSyncManager {
@@ -41,7 +41,8 @@ object ScheduleSyncManager {
     suspend fun syncClassDate(
         context: Context,
         className: String,
-        dateStr: String
+        dateStr: String,
+        silentSnapshot: Boolean = true
     ): Result<ScheduleResponse> {
         val prefs = SchedulePrefs(context)
         val result = ScheduleApiClient.fetchSchedule(className, dateStr)
@@ -49,6 +50,11 @@ object ScheduleSyncManager {
 
         prefs.saveSchedule(className, schedule)
         prefs.lastFetchMillis = System.currentTimeMillis()
+
+        if (silentSnapshot) {
+            val store = SharedPreferencesSnapshotStore(context)
+            ScheduleChangeDetector.saveSnapshotSilently(store, className, schedule)
+        }
 
         if (dateStr == LocalDate.now().toString()) {
             scheduleNextBellAlarm(context, schedule)
@@ -59,19 +65,44 @@ object ScheduleSyncManager {
     }
 
     suspend fun syncBackground(context: Context, className: String): Result<ScheduleResponse> {
+        val prefs = SchedulePrefs(context)
+        val store = SharedPreferencesSnapshotStore(context)
         val today = LocalDate.now()
-        val currentSchoolDate = ScheduleDateHelper.dateForIndex(
-            ScheduleDateHelper.defaultDayIndex(today),
-            today
-        )
-        val res = syncClassDate(context, className, currentSchoolDate.toString())
+        val trackedDates = ScheduleChangeDetector.trackedSchoolDates(today)
 
-        if (LocalTime.now().isAfter(LocalTime.of(15, 0))) {
-            val nextDate = ScheduleDateHelper.nextSchoolDate(today)
-            ScheduleApiClient.fetchSchedule(className, nextDate.toString())
-                .onSuccess { SchedulePrefs(context).saveSchedule(className, it) }
+        var firstResult: Result<ScheduleResponse>? = null
+        val allChanges = mutableListOf<String>()
+        var firstChangedDate: String? = null
+
+        for (date in trackedDates) {
+            val dateStr = date.toString()
+            val res = ScheduleApiClient.fetchSchedule(className, dateStr)
+            if (firstResult == null) {
+                firstResult = res
+            }
+            val schedule = res.getOrNull() ?: continue
+            prefs.saveSchedule(className, schedule)
+            prefs.lastFetchMillis = System.currentTimeMillis()
+
+            val dayChanges = ScheduleChangeDetector.detectAndUpdate(store, className, schedule, today)
+            if (dayChanges.isNotEmpty()) {
+                if (firstChangedDate == null) firstChangedDate = dateStr
+                allChanges.addAll(dayChanges)
+            }
+
+            if (date == today) {
+                scheduleNextBellAlarm(context, schedule)
+                BellNotificationHelper.updateNotification(context)
+            }
         }
-        return res
+
+        ScheduleWidgetProvider.notifyAllWidgets(context)
+
+        if (prefs.changeNotificationsEnabled && allChanges.isNotEmpty() && firstChangedDate != null) {
+            ScheduleChangeNotifier.showChanges(context, className, allChanges, firstChangedDate)
+        }
+
+        return firstResult ?: Result.failure(IllegalStateException("No dates synced"))
     }
 
     fun scheduleNextBellAlarm(context: Context, todaySchedule: ScheduleResponse?) {

@@ -34,6 +34,7 @@ import ru.gymn19.schedulewidget.util.BackgroundSettingsHelper
 import ru.gymn19.schedulewidget.util.ScheduleDateHelper
 import ru.gymn19.schedulewidget.util.UpdateManager
 import ru.gymn19.schedulewidget.widget.BellNotificationHelper
+import ru.gymn19.schedulewidget.widget.ScheduleChangeNotifier
 import ru.gymn19.schedulewidget.widget.ScheduleSyncManager
 import ru.gymn19.schedulewidget.widget.ScheduleWidgetProvider
 import java.time.LocalDate
@@ -45,20 +46,44 @@ class MainActivity : AppCompatActivity() {
     private val adapter = LessonsAdapter()
     private val uiScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
+    private enum class PendingPermissionTarget { BELL, CHANGES }
+
     private var selectedDayIndex: Int = 0
     private lateinit var dayButtons: List<MaterialButton>
     private var isFetching = false
     private var activeToast: Toast? = null
+    private var pendingPermissionTarget: PendingPermissionTarget? = null
+    private var pendingSwitchToRevert: com.google.android.material.materialswitch.MaterialSwitch? = null
 
     private val requestNotificationPermission = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
+        val target = pendingPermissionTarget
+        val sw = pendingSwitchToRevert
+        pendingPermissionTarget = null
+        pendingSwitchToRevert = null
+
         if (granted) {
-            prefs.bellCountdownEnabled = true
-            BellNotificationHelper.updateNotification(this)
+            when (target) {
+                PendingPermissionTarget.BELL -> {
+                    prefs.bellCountdownEnabled = true
+                    sw?.isChecked = true
+                    BellNotificationHelper.updateNotification(this)
+                }
+                PendingPermissionTarget.CHANGES -> {
+                    prefs.changeNotificationsEnabled = true
+                    sw?.isChecked = true
+                }
+                null -> {}
+            }
         } else {
-            prefs.bellCountdownEnabled = false
-            Toast.makeText(this, "Разрешение на уведомления не выдано", Toast.LENGTH_SHORT).show()
+            when (target) {
+                PendingPermissionTarget.BELL -> prefs.bellCountdownEnabled = false
+                PendingPermissionTarget.CHANGES -> prefs.changeNotificationsEnabled = false
+                null -> {}
+            }
+            sw?.isChecked = false
+            showSingleToast("Разрешение на уведомления не выдано")
         }
     }
 
@@ -68,7 +93,7 @@ class MainActivity : AppCompatActivity() {
         setContentView(binding.root)
 
         prefs = SchedulePrefs(this)
-        selectedDayIndex = ScheduleDateHelper.defaultDayIndex()
+        selectedDayIndex = resolveInitialDayIndex(intent)
         ScheduleSyncManager.ensurePeriodicSyncScheduled(this)
 
         setupRecyclerView()
@@ -83,6 +108,25 @@ class MainActivity : AppCompatActivity() {
         if (prefs.selectedClass.isNotBlank()) {
             fetchSelectedDay(forceIgnoreCooldown = false)
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        val idx = resolveDayIndexFromIntent(intent) ?: return
+        selectDay(idx)
+    }
+
+    private fun resolveInitialDayIndex(intent: Intent?): Int {
+        return resolveDayIndexFromIntent(intent) ?: ScheduleDateHelper.defaultDayIndex()
+    }
+
+    private fun resolveDayIndexFromIntent(intent: Intent?): Int? {
+        val dateStr = intent?.getStringExtra(ScheduleChangeNotifier.EXTRA_TARGET_DATE) ?: return null
+        val targetDate = runCatching { LocalDate.parse(dateStr) }.getOrNull() ?: return null
+        val week = ScheduleDateHelper.schoolWeekDates()
+        val idx = week.indexOf(targetDate)
+        return if (idx in 0..5) idx else null
     }
 
     override fun onDestroy() {
@@ -278,11 +322,28 @@ class MainActivity : AppCompatActivity() {
                 != PackageManager.PERMISSION_GRANTED
             ) {
                 sb.switchBellCountdown.isChecked = false
+                pendingPermissionTarget = PendingPermissionTarget.BELL
+                pendingSwitchToRevert = sb.switchBellCountdown
                 requestNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
                 return@setOnCheckedChangeListener
             }
             prefs.bellCountdownEnabled = checked
             BellNotificationHelper.updateNotification(this)
+        }
+
+        sb.switchChangeNotifications.isChecked = prefs.changeNotificationsEnabled
+        sb.switchChangeNotifications.setOnCheckedChangeListener { _, checked ->
+            if (checked && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED
+            ) {
+                sb.switchChangeNotifications.isChecked = false
+                pendingPermissionTarget = PendingPermissionTarget.CHANGES
+                pendingSwitchToRevert = sb.switchChangeNotifications
+                requestNotificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+                return@setOnCheckedChangeListener
+            }
+            prefs.changeNotificationsEnabled = checked
         }
 
         sb.btnBatterySettings.setOnClickListener {

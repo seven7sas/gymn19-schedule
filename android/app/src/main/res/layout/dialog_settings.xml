@@ -90,6 +90,23 @@
             android:textColor="@color/text_primary"
             android:textSize="14sp" />
 
+        <!-- Change notifications switch -->
+        <com.google.android.material.materialswitch.MaterialSwitch
+            android:id="@+id/switchChangeNotifications"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:text="Уведомления о заменах"
+            android:textColor="@color/text_primary"
+            android:textSize="14sp" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:text="Сообщать о новых заменах, отменах и коротких звонках"
+            android:textColor="@color/text_secondary"
+            android:textSize="11sp" />
+
         <!-- Background work card -->
         <LinearLayout
             android:layout_width="match_parent"
