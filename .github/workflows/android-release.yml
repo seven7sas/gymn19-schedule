@@ -3,9 +3,6 @@ name: Android CI & Release
 on:
   push:
     branches: [ main, master ]
-    paths:
-      - 'android/**'
-      - '.github/workflows/android-release.yml'
     tags:
       - 'v*'
   pull_request:
@@ -43,15 +40,21 @@ jobs:
       - name: Run unit tests
         run: ./gradlew test
 
-      - name: Decode release keystore if provided
-        if: ${{ secrets.KEYSTORE_BASE64 != '' }}
+      - name: Prepare release keystore if provided
+        id: keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-        run: echo "$KEYSTORE_BASE64" | base64 -d > release-keystore.jks
+        run: |
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > release-keystore.jks
+            echo "file=release-keystore.jks" >> "$GITHUB_OUTPUT"
+          else
+            echo "file=" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Build Release APK
         env:
-          KEYSTORE_FILE: ${{ secrets.KEYSTORE_BASE64 != '' && 'release-keystore.jks' || '' }}
+          KEYSTORE_FILE: ${{ steps.keystore.outputs.file }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
