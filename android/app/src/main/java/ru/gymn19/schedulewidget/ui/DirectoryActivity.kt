@@ -6,6 +6,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
 import android.widget.ArrayAdapter
+import android.widget.Filter
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -97,18 +98,14 @@ class DirectoryActivity : AppCompatActivity() {
 
         val cachedTeachers = prefs.getTeachersList()
         if (cachedTeachers.isNotEmpty()) {
-            b.actvTeacher.setAdapter(
-                ArrayAdapter(this, android.R.layout.simple_dropdown_item_1line, cachedTeachers)
-            )
+            setTeachersAdapter(b, cachedTeachers)
         }
         if (!prefs.isTeachersListFresh()) {
             uiScope.launch {
                 ScheduleApiClient.fetchTeachers().onSuccess { list ->
                     if (list.isNotEmpty()) {
                         prefs.saveTeachersList(list)
-                        b.actvTeacher.setAdapter(
-                            ArrayAdapter(this@DirectoryActivity, android.R.layout.simple_dropdown_item_1line, list)
-                        )
+                        setTeachersAdapter(b, list)
                     }
                 }
             }
@@ -136,6 +133,41 @@ class DirectoryActivity : AppCompatActivity() {
                 if (selectedTeacherName.isNotBlank()) loadTeacherSchedule(b)
             }
         }
+    }
+
+    private fun setTeachersAdapter(b: PageDirectoryTeachersBinding, teachers: List<String>) {
+        val adapter = object : ArrayAdapter<String>(
+            this,
+            android.R.layout.simple_dropdown_item_1line,
+            teachers.toMutableList()
+        ) {
+            private val allItems = teachers.toList()
+            private val substringFilter = object : Filter() {
+                override fun performFiltering(constraint: CharSequence?): FilterResults {
+                    val query = constraint?.toString()?.trim().orEmpty()
+                    val filtered = if (query.isEmpty() || query.equals(selectedTeacherName, ignoreCase = true)) {
+                        allItems
+                    } else {
+                        allItems.filter { it.contains(query, ignoreCase = true) }
+                    }
+                    return FilterResults().apply {
+                        values = filtered
+                        count = filtered.size
+                    }
+                }
+
+                @Suppress("UNCHECKED_CAST")
+                override fun publishResults(constraint: CharSequence?, results: FilterResults?) {
+                    clear()
+                    val items = results?.values as? List<String> ?: allItems
+                    addAll(items)
+                    notifyDataSetChanged()
+                }
+            }
+
+            override fun getFilter(): Filter = substringFilter
+        }
+        b.actvTeacher.setAdapter(adapter)
     }
 
     private fun loadTeacherSchedule(b: PageDirectoryTeachersBinding) {

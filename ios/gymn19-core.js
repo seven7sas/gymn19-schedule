@@ -1,5 +1,5 @@
 // GYMN19_CORE
-const SCRIPT_VERSION = "1.0.2";
+const SCRIPT_VERSION = "1.0.3";
 const CORE_RAW_URL = "https://raw.githubusercontent.com/seven7sas/gymn19-schedule/master/ios/gymn19-core.js";
 // ================= БАЗОВЫЕ КОНСТАНТЫ =================
 const API_BASE = "https://gymn19-schedule-parser.gymn19.workers.dev";
@@ -1238,7 +1238,7 @@ async function showAppUI(targetClass, cfg, initialTarget) {
       var listEl = document.getElementById('teacherList');
       var filtered = (teachersCache || []).filter(function(t) { return !q || t.toLowerCase().indexOf(q) >= 0; });
       if (!filtered.length) { listEl.innerHTML = '<div class="empty">Никого не найдено</div>'; return; }
-      listEl.innerHTML = filtered.slice(0, 60).map(function(name) {
+      listEl.innerHTML = filtered.map(function(name) {
         return '<button class="teacher-item" data-name="' + esc(name) + '">' + esc(name) + '<span>›</span></button>';
       }).join('');
       listEl.querySelectorAll('button').forEach(function(b) {
