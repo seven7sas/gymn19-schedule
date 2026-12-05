@@ -40,6 +40,7 @@ import ru.gymn19.schedulewidget.util.ScheduleChangeDetector
 import ru.gymn19.schedulewidget.util.ScheduleDateHelper
 import ru.gymn19.schedulewidget.util.SharedPreferencesSnapshotStore
 import ru.gymn19.schedulewidget.util.UpdateManager
+import ru.gymn19.schedulewidget.util.UsagePingManager
 import ru.gymn19.schedulewidget.widget.BellNotificationHelper
 import ru.gymn19.schedulewidget.widget.ScheduleChangeNotifier
 import ru.gymn19.schedulewidget.widget.ScheduleSyncManager
@@ -114,6 +115,7 @@ class MainActivity : AppCompatActivity() {
         renderFromCache()
         loadClassesList()
         UpdateManager.checkIfNeeded(this, uiScope, manual = false)
+        uiScope.launch { UsagePingManager.pingIfNeeded(this@MainActivity) }
 
         if (prefs.selectedClass.isNotBlank()) {
             fetchSelectedDay(forceIgnoreCooldown = false)

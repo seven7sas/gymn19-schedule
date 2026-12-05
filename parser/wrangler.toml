@@ -4,3 +4,9 @@ compatibility_date = "2026-12-01"
 
 [build]
 command = "worker-build --release"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "gymn19-stats"
+database_id = "b96c15b4-522d-433e-9693-909087700549"
+migrations_dir = "migrations"

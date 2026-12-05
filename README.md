@@ -1,5 +1,8 @@
 # Расписание 19
 
+[![Активных за неделю](https://img.shields.io/endpoint?url=https%3A%2F%2Fgymn19-schedule-parser.gymn19.workers.dev%2Fapi%2Fstats%2Fbadge&style=flat-square)](https://gymn19-schedule-parser.gymn19.workers.dev/)
+[![Всего пользователей](https://img.shields.io/endpoint?url=https%3A%2F%2Fgymn19-schedule-parser.gymn19.workers.dev%2Fapi%2Fstats%2Fbadge%3Fmetric%3Dtotal&style=flat-square)](https://gymn19-schedule-parser.gymn19.workers.dev/)
+
 Приложение и виджет рабочего стола для просмотра расписания уроков **Гимназии №19 (Казань)** на Android и iOS, а также лёгкий бэкенд-парсер на Cloudflare Workers.
 
 > Скачать готовый APK (Android) или `Gymn19.scriptable` (iOS) можно в разделе [**Releases**](https://github.com/seven7sas/gymn19-schedule/releases).
@@ -13,6 +16,7 @@
 - **Таймер до звонка в шторке уведомлений** (Android) — системный обратный отсчёт на базе `AlarmManager`.
 - **Material You и адаптация под темы ОС** (Android) / **палитры и тёмная тема** (iOS).
 - **Автообновление** (APK из GitHub Releases / ядро Scriptable из репозитория).
+- **Анонимная статистика** — для счётчика пользователей отправляется только случайный UUID раз в сутки без сбора персональных данных.
 
 ## Структура репозитория
 

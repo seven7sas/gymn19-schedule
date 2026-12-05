@@ -129,6 +129,92 @@ pub fn free_rooms_cache_key(date: NaiveDate, lesson: Option<u8>) -> String {
     )
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StatsMetric {
+    Wau,
+    Dau,
+    Total,
+}
+
+impl StatsMetric {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Wau => "wau",
+            Self::Dau => "dau",
+            Self::Total => "total",
+        }
+    }
+
+    pub fn badge_label(self) -> &'static str {
+        match self {
+            Self::Wau => "активных за неделю",
+            Self::Dau => "активных сегодня",
+            Self::Total => "пользователей",
+        }
+    }
+}
+
+/// Validates a UUID v4 string (36 chars, `8-4-4-4-12` hex, version `4`, variant `8/9/a/b`),
+/// returning the normalized lowercase representation.
+pub fn validate_uuid_v4(raw: &str) -> Result<String, String> {
+    let bytes = raw.as_bytes();
+    if bytes.len() != 36 {
+        return Err("Parameter 'id' must be a 36-character UUID v4".to_string());
+    }
+
+    for (idx, &b) in bytes.iter().enumerate() {
+        let is_hyphen_pos = matches!(idx, 8 | 13 | 18 | 23);
+        if is_hyphen_pos {
+            if b != b'-' {
+                return Err("Parameter 'id' has invalid UUID hyphen placement".to_string());
+            }
+        } else if !b.is_ascii_hexdigit() {
+            return Err("Parameter 'id' contains non-hex characters".to_string());
+        }
+    }
+
+    if bytes[14] != b'4' {
+        return Err("Parameter 'id' must be UUID version 4".to_string());
+    }
+
+    if !matches!(bytes[19], b'8' | b'9' | b'a' | b'b' | b'A' | b'B') {
+        return Err("Parameter 'id' has invalid UUID v4 variant".to_string());
+    }
+
+    Ok(raw.to_ascii_lowercase())
+}
+
+/// Validates `platform` strictly as `"android"` or `"ios"`.
+pub fn validate_platform(raw: &str) -> Result<&'static str, String> {
+    match raw {
+        "android" => Ok("android"),
+        "ios" => Ok("ios"),
+        _ => Err("Parameter 'platform' must be 'android' or 'ios'".to_string()),
+    }
+}
+
+/// Validates optional `metric` query parameter for `/api/stats/badge` (`wau`, `dau`, `total`).
+pub fn validate_stats_metric(raw: Option<&str>) -> Result<StatsMetric, String> {
+    let Some(trimmed) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(StatsMetric::Wau);
+    };
+
+    match trimmed {
+        "wau" => Ok(StatsMetric::Wau),
+        "dau" => Ok(StatsMetric::Dau),
+        "total" => Ok(StatsMetric::Total),
+        _ => Err("Parameter 'metric' must be 'wau', 'dau', or 'total'".to_string()),
+    }
+}
+
+/// Canonical cache key for `/api/stats/badge`, keyed only by `metric`.
+pub fn stats_badge_cache_key(metric: StatsMetric) -> String {
+    format!(
+        "https://gymn19-cache.internal/api/stats/badge?metric={}",
+        metric.as_str()
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -208,6 +294,91 @@ mod tests {
         assert_eq!(
             r2,
             "https://gymn19-cache.internal/api/free-rooms?date=2026-12-06&lesson=3"
+        );
+    }
+
+    #[test]
+    fn validates_uuid_v4_and_rejects_malformed_or_injections() {
+        // Valid lowercase and uppercase UUID v4
+        assert_eq!(
+            validate_uuid_v4("550e8400-e29b-41d4-a716-446655440000").unwrap(),
+            "550e8400-e29b-41d4-a716-446655440000"
+        );
+        assert_eq!(
+            validate_uuid_v4("550E8400-E29B-41D4-B716-446655440000").unwrap(),
+            "550e8400-e29b-41d4-b716-446655440000"
+        );
+
+        // Wrong length
+        assert!(validate_uuid_v4("550e8400-e29b-41d4-a716-44665544000").is_err());
+        assert!(validate_uuid_v4("550e8400-e29b-41d4-a716-4466554400000").is_err());
+        assert!(validate_uuid_v4("").is_err());
+
+        // Wrong version (v1, v3, v5)
+        assert!(validate_uuid_v4("550e8400-e29b-11d4-a716-446655440000").is_err());
+        assert!(validate_uuid_v4("550e8400-e29b-31d4-a716-446655440000").is_err());
+        assert!(validate_uuid_v4("550e8400-e29b-51d4-a716-446655440000").is_err());
+
+        // Wrong variant (0, 7, c, f)
+        assert!(validate_uuid_v4("550e8400-e29b-41d4-0716-446655440000").is_err());
+        assert!(validate_uuid_v4("550e8400-e29b-41d4-c716-446655440000").is_err());
+
+        // SQL injection / non-hex / wrong hyphens
+        assert!(validate_uuid_v4("550e8400-e29b-41d4-a716-44665544';--").is_err());
+        assert!(validate_uuid_v4("550e8400-e29b-41d4-a716-44665544000g").is_err());
+        assert!(validate_uuid_v4("550e8400e29b-41d4-a716-4466554400000").is_err());
+    }
+
+    #[test]
+    fn validates_platform_and_stats_metric() {
+        assert_eq!(validate_platform("android").unwrap(), "android");
+        assert_eq!(validate_platform("ios").unwrap(), "ios");
+        assert!(validate_platform("Android").is_err());
+        assert!(validate_platform("web").is_err());
+        assert!(validate_platform("").is_err());
+
+        assert_eq!(validate_stats_metric(None).unwrap(), StatsMetric::Wau);
+        assert_eq!(validate_stats_metric(Some("")).unwrap(), StatsMetric::Wau);
+        assert_eq!(
+            validate_stats_metric(Some("wau")).unwrap(),
+            StatsMetric::Wau
+        );
+        assert_eq!(
+            validate_stats_metric(Some("dau")).unwrap(),
+            StatsMetric::Dau
+        );
+        assert_eq!(
+            validate_stats_metric(Some("total")).unwrap(),
+            StatsMetric::Total
+        );
+        assert!(validate_stats_metric(Some("mau")).is_err());
+        assert!(validate_stats_metric(Some("1; DROP TABLE clients")).is_err());
+
+        assert_eq!(
+            stats_badge_cache_key(StatsMetric::Dau),
+            "https://gymn19-cache.internal/api/stats/badge?metric=dau"
+        );
+    }
+
+    #[test]
+    fn serializes_badge_response_json() {
+        let badge = crate::models::BadgeResponse {
+            schema_version: 1,
+            label: StatsMetric::Wau.badge_label().to_string(),
+            message: "42".to_string(),
+            color: "8C3B3E".to_string(),
+            cache_seconds: 300,
+        };
+        let value: serde_json::Value = serde_json::to_value(&badge).unwrap();
+        assert_eq!(
+            value,
+            serde_json::json!({
+                "schemaVersion": 1,
+                "label": "активных за неделю",
+                "message": "42",
+                "color": "8C3B3E",
+                "cacheSeconds": 300
+            })
         );
     }
 }

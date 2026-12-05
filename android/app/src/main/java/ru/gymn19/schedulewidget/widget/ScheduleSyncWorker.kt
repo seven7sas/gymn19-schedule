@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import ru.gymn19.schedulewidget.data.SchedulePrefs
+import ru.gymn19.schedulewidget.util.UsagePingManager
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
@@ -26,6 +27,7 @@ class ScheduleSyncWorker(
         }
 
         val prefs = SchedulePrefs(applicationContext)
+        UsagePingManager.pingIfNeeded(applicationContext)
         val selectedClass = prefs.selectedClass
         if (selectedClass.isBlank() && prefs.resolveNotifyClass().isBlank()) {
             return Result.success()

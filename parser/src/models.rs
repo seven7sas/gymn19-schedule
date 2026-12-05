@@ -208,3 +208,35 @@ impl RoomMove {
         }
     }
 }
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct PingRequest {
+    pub id: String,
+    pub platform: String,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq, Eq)]
+pub struct PlatformBreakdown {
+    pub android: u64,
+    pub ios: u64,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct StatsResponse {
+    pub dau: u64,
+    pub wau: u64,
+    pub total: u64,
+    pub platforms: PlatformBreakdown,
+    pub total_platforms: PlatformBreakdown,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct BadgeResponse {
+    pub schema_version: u8,
+    pub label: String,
+    pub message: String,
+    pub color: String,
+    pub cache_seconds: u32,
+}

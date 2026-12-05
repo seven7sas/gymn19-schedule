@@ -1,10 +1,12 @@
 pub mod merge;
 pub mod models;
 pub mod parser;
+pub mod stats;
 pub mod validation;
 
 use std::collections::{BTreeMap, HashMap};
 
+use chrono::Duration;
 use futures_util::future::{try_join_all, try_join4};
 use serde::de::DeserializeOwned;
 use worker::*;
@@ -14,37 +16,46 @@ use crate::merge::{
     russian_day_name,
 };
 use crate::models::{
-    BellScheduleResponse, ClassReleasesResponse, ErrorResponse, RoomReservationsResponse, RoomSlot,
-    SubstitutionsResponse, TeacherBaseLesson,
+    BadgeResponse, BellScheduleResponse, ClassReleasesResponse, ErrorResponse, PingRequest,
+    RoomReservationsResponse, RoomSlot, StatsResponse, SubstitutionsResponse, TeacherBaseLesson,
 };
 use crate::parser::{
     extract_index_pages, find_class_file, normalize_text_key, parse_class_schedule_page,
     parse_classes_index, parse_rooms_pages, parse_teachers_pages,
 };
+use crate::stats::{query_stats, render_stats_html, upsert_client_ping};
 use crate::validation::{
-    free_rooms_cache_key, schedule_cache_key, teacher_cache_key, validate_class_param,
-    validate_date, validate_lesson_param, validate_teacher_param,
+    StatsMetric, free_rooms_cache_key, schedule_cache_key, stats_badge_cache_key,
+    teacher_cache_key, validate_class_param, validate_date, validate_lesson_param,
+    validate_platform, validate_stats_metric, validate_teacher_param, validate_uuid_v4,
 };
 
 const UPSTREAM_BASE: &str = "https://rasp.gymn19.ru";
 const HTML_CACHE_TTL_SECS: u32 = 21_600; // 6 hours
 const API_CACHE_TTL_SECS: u32 = 600; // 10 minutes
+const STATS_CACHE_TTL_SECS: u32 = 300; // 5 minutes
+const MAX_PING_BODY_BYTES: usize = 256;
 
 #[event(fetch)]
 async fn main(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     match req.method() {
         Method::Get => {}
+        Method::Post if req.path() == "/api/ping" => {}
         Method::Options => return cors_preflight_response(),
         _ => return method_not_allowed_response(),
     }
 
     Router::new()
-        .get_async("/", handle_schedule)
+        .get_async("/", handle_stats_html)
+        .get_async("/stats", handle_stats_html)
         .get_async("/api/schedule", handle_schedule)
         .get_async("/api/classes", handle_classes)
         .get_async("/api/teachers", handle_teachers)
         .get_async("/api/teacher", handle_teacher)
         .get_async("/api/free-rooms", handle_free_rooms)
+        .get_async("/api/stats", handle_stats)
+        .get_async("/api/stats/badge", handle_stats_badge)
+        .post_async("/api/ping", handle_ping)
         .run(req, env)
         .await
 }
@@ -514,9 +525,173 @@ fn cors_preflight_response() -> Result<Response> {
     let mut resp = Response::empty()?.with_status(204);
     let headers = resp.headers_mut();
     headers.set("Access-Control-Allow-Origin", "*")?;
-    headers.set("Access-Control-Allow-Methods", "GET, OPTIONS")?;
+    headers.set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")?;
     headers.set("Access-Control-Allow-Headers", "Content-Type")?;
     headers.set("Access-Control-Max-Age", "86400")?;
+    Ok(resp)
+}
+
+async fn handle_ping(mut req: Request, ctx: RouteContext<()>) -> Result<Response> {
+    let bytes = match req.bytes().await {
+        Ok(b) => b,
+        Err(e) => return json_error(400, &format!("Failed to read request body: {}", e)),
+    };
+
+    if bytes.len() > MAX_PING_BODY_BYTES {
+        return json_error(400, "Request payload too large");
+    }
+
+    let payload: PingRequest = match serde_json::from_slice(&bytes) {
+        Ok(p) => p,
+        Err(_) => return json_error(400, "Invalid JSON payload"),
+    };
+
+    let id = match validate_uuid_v4(&payload.id) {
+        Ok(v) => v,
+        Err(msg) => return json_error(400, &msg),
+    };
+    let platform = match validate_platform(&payload.platform) {
+        Ok(v) => v,
+        Err(msg) => return json_error(400, &msg),
+    };
+
+    let db = ctx.env.d1("DB")?;
+    let today = moscow_today(Date::now().as_millis() as i64).to_string();
+    if let Err(e) = upsert_client_ping(&db, &id, platform, &today).await {
+        return json_error(500, &format!("Database error: {}", e));
+    }
+
+    let mut resp = Response::empty()?.with_status(204);
+    let headers = resp.headers_mut();
+    headers.set("Cache-Control", "no-store")?;
+    headers.set("Access-Control-Allow-Origin", "*")?;
+    Ok(resp)
+}
+
+async fn fetch_stats_for_today(env: &Env) -> std::result::Result<(StatsResponse, String), String> {
+    let db = env
+        .d1("DB")
+        .map_err(|e| format!("D1 binding error: {}", e))?;
+    let today = moscow_today(Date::now().as_millis() as i64);
+    let today_str = today.to_string();
+    let week_start = (today - Duration::days(6)).to_string();
+    let stats = query_stats(&db, &today_str, &week_start)
+        .await
+        .map_err(|e| format!("Database query error: {}", e))?;
+    Ok((stats, today_str))
+}
+
+async fn handle_stats(_req: Request, ctx: RouteContext<()>) -> Result<Response> {
+    let cache = Cache::default();
+    let cache_key = "https://gymn19-cache.internal/api/stats";
+
+    if let Ok(Some(mut cached)) = cache.get(cache_key, true).await {
+        let _ = cached.headers_mut().set("Access-Control-Allow-Origin", "*");
+        return Ok(cached);
+    }
+
+    let (stats, _) = match fetch_stats_for_today(&ctx.env).await {
+        Ok(res) => res,
+        Err(err) => return json_error(500, &err),
+    };
+
+    let body = match serde_json::to_string(&stats) {
+        Ok(json) => json,
+        Err(e) => return json_error(500, &format!("Serialization error: {}", e)),
+    };
+
+    if let Ok(cache_resp) = build_json_response(200, &body, Some(STATS_CACHE_TTL_SECS)) {
+        let _ = cache.put(cache_key, cache_resp).await;
+    }
+
+    build_json_response(200, &body, Some(STATS_CACHE_TTL_SECS))
+}
+
+async fn handle_stats_badge(req: Request, ctx: RouteContext<()>) -> Result<Response> {
+    let url = match req.url() {
+        Ok(u) => u,
+        Err(e) => return json_error(400, &format!("Invalid request URL: {}", e)),
+    };
+
+    let mut metric_param: Option<String> = None;
+    for (k, v) in url.query_pairs() {
+        if k.as_ref() == "metric" {
+            metric_param = Some(v.into_owned());
+        }
+    }
+
+    let metric = match validate_stats_metric(metric_param.as_deref()) {
+        Ok(m) => m,
+        Err(msg) => return json_error(400, &msg),
+    };
+
+    let cache = Cache::default();
+    let cache_key = stats_badge_cache_key(metric);
+    if let Ok(Some(mut cached)) = cache.get(&cache_key, true).await {
+        let _ = cached.headers_mut().set("Access-Control-Allow-Origin", "*");
+        return Ok(cached);
+    }
+
+    let (stats, _) = match fetch_stats_for_today(&ctx.env).await {
+        Ok(res) => res,
+        Err(err) => return json_error(500, &err),
+    };
+
+    let count = match metric {
+        StatsMetric::Wau => stats.wau,
+        StatsMetric::Dau => stats.dau,
+        StatsMetric::Total => stats.total,
+    };
+
+    let badge = BadgeResponse {
+        schema_version: 1,
+        label: metric.badge_label().to_string(),
+        message: count.to_string(),
+        color: "8C3B3E".to_string(),
+        cache_seconds: STATS_CACHE_TTL_SECS,
+    };
+
+    let body = match serde_json::to_string(&badge) {
+        Ok(json) => json,
+        Err(e) => return json_error(500, &format!("Serialization error: {}", e)),
+    };
+
+    if let Ok(cache_resp) = build_json_response(200, &body, Some(STATS_CACHE_TTL_SECS)) {
+        let _ = cache.put(&cache_key, cache_resp).await;
+    }
+
+    build_json_response(200, &body, Some(STATS_CACHE_TTL_SECS))
+}
+
+async fn handle_stats_html(_req: Request, ctx: RouteContext<()>) -> Result<Response> {
+    let cache = Cache::default();
+    let cache_key = "https://gymn19-cache.internal/stats.html";
+
+    if let Ok(Some(cached)) = cache.get(cache_key, true).await {
+        return Ok(cached);
+    }
+
+    let (stats, today_str) = match fetch_stats_for_today(&ctx.env).await {
+        Ok(res) => res,
+        Err(err) => return json_error(500, &err),
+    };
+
+    let html = render_stats_html(&stats, &today_str);
+    if let Ok(cache_resp) = build_html_response(200, &html, STATS_CACHE_TTL_SECS) {
+        let _ = cache.put(cache_key, cache_resp).await;
+    }
+
+    build_html_response(200, &html, STATS_CACHE_TTL_SECS)
+}
+
+fn build_html_response(status: u16, body: &str, max_age_secs: u32) -> Result<Response> {
+    let mut resp = Response::ok(body)?.with_status(status);
+    let headers = resp.headers_mut();
+    headers.set("Content-Type", "text/html; charset=utf-8")?;
+    headers.set(
+        "Cache-Control",
+        &format!("public, max-age={}", max_age_secs),
+    )?;
     Ok(resp)
 }
 

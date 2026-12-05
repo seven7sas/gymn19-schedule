@@ -1,5 +1,5 @@
 // GYMN19_CORE
-const SCRIPT_VERSION = "1.0.1";
+const SCRIPT_VERSION = "1.0.2";
 const CORE_RAW_URL = "https://raw.githubusercontent.com/seven7sas/gymn19-schedule/master/ios/gymn19-core.js";
 // ================= БАЗОВЫЕ КОНСТАНТЫ =================
 const API_BASE = "https://gymn19-schedule-parser.gymn19.workers.dev";
@@ -11,7 +11,9 @@ const DEFAULT_CONFIG = {
   autoNextDay: true,         // Переключать виджет на следующий учебный день после уроков
   notifications: true,       // Пуш при новой замене, отмене или коротком дне
   showEndTimeInWidget: true, // В виджете показывать "08:00–08:45" вместо "08:00"
-  notifyDaysAhead: 3
+  notifyDaysAhead: 3,
+  clientId: "",
+  lastPingDate: ""
 };
 
 const REFRESH_MINUTES = 10;
@@ -64,6 +66,21 @@ function resolveNotifyClass(cfg, fallbackClass) {
   return explicit || String(fallbackClass || (cfg && cfg.className) || DEFAULT_CONFIG.className).trim();
 }
 
+function generateUuidV4() {
+  if (typeof UUID !== "undefined" && typeof UUID.string === "function") {
+    return String(UUID.string()).toLowerCase();
+  }
+  return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, c => {
+    const r = Math.floor(Math.random() * 16);
+    const v = c === "x" ? r : (r & 0x3) | 0x8;
+    return v.toString(16);
+  });
+}
+
+function isValidUuidV4(val) {
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(String(val || "").trim());
+}
+
 function loadConfig() {
   const saved = readJson(getConfigPath());
   const merged = { ...DEFAULT_CONFIG, ...(saved && typeof saved === "object" ? saved : {}) };
@@ -71,6 +88,13 @@ function loadConfig() {
   if (!["system", "light", "dark"].includes(merged.theme)) merged.theme = DEFAULT_CONFIG.theme;
   if (!String(merged.className || "").trim()) merged.className = DEFAULT_CONFIG.className;
   merged.notifyClassName = String(merged.notifyClassName || "").trim();
+  merged.lastPingDate = String(merged.lastPingDate || "").trim();
+  if (!isValidUuidV4(merged.clientId)) {
+    merged.clientId = generateUuidV4();
+    writeJson(getConfigPath(), merged);
+  } else {
+    merged.clientId = String(merged.clientId).trim().toLowerCase();
+  }
   return merged;
 }
 
@@ -88,7 +112,9 @@ function saveConfig(nextCfg) {
     ...DEFAULT_CONFIG,
     ...nextCfg,
     className: String(nextCfg.className || DEFAULT_CONFIG.className).trim(),
-    notifyClassName: String(nextCfg.notifyClassName || "").trim()
+    notifyClassName: String(nextCfg.notifyClassName || "").trim(),
+    clientId: isValidUuidV4(nextCfg.clientId) ? String(nextCfg.clientId).trim().toLowerCase() : prev.clientId,
+    lastPingDate: String(nextCfg.lastPingDate || prev.lastPingDate || "").trim()
   };
 
   const prevNotify = resolveNotifyClass(prev, prev.className).toLowerCase();
@@ -1651,7 +1677,28 @@ async function showAppUI(targetClass, cfg, initialTarget) {
 
 // ================= ЗАПУСК =================
 
+function todayMskIso() {
+  return new Date(Date.now() + 3 * 3600 * 1000).toISOString().slice(0, 10);
+}
+
+async function sendDailyPing(cfg, todayIso) {
+  try {
+    if (!cfg || cfg.lastPingDate === todayIso || !cfg.clientId) return;
+    const req = new Request(`${API_BASE}/api/ping`);
+    req.method = "POST";
+    req.timeoutInterval = 4;
+    req.headers = { "Content-Type": "application/json" };
+    req.body = JSON.stringify({ id: cfg.clientId, platform: "ios" });
+    await req.load();
+    if (req.response && req.response.statusCode >= 200 && req.response.statusCode < 300) {
+      cfg.lastPingDate = todayIso;
+      writeJson(getConfigPath(), cfg);
+    }
+  } catch (e) {}
+}
+
 const cfg = loadConfig();
+await sendDailyPing(cfg, todayMskIso());
 const targetClass = (args.widgetParameter && args.widgetParameter.trim())
   ? args.widgetParameter.trim()
   : cfg.className;
