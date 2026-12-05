@@ -1,3 +1,4 @@
+import java.io.File
 import java.util.Properties
 
 plugins {
@@ -13,20 +14,41 @@ val localProps = Properties().apply {
 }
 
 fun resolveSigningProp(envKey: String, propKey: String): String? {
-    return System.getenv(envKey)?.takeIf { it.isNotBlank() }
-        ?: localProps.getProperty(propKey)?.takeIf { it.isNotBlank() }
+    return System.getenv(envKey)?.trim()?.takeIf { it.isNotEmpty() }
+        ?: localProps.getProperty(propKey)?.trim()?.takeIf { it.isNotEmpty() }
+}
+
+fun resolveKeystoreFile(rawPath: String?): File? {
+    val trimmed = rawPath?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+    val direct = File(trimmed)
+    if (direct.isAbsolute) return direct
+    val fromRoot = rootProject.file(trimmed)
+    if (fromRoot.exists()) return fromRoot
+    return project.file(trimmed)
 }
 
 val releaseStoreFilePath = resolveSigningProp("KEYSTORE_FILE", "release.storeFile")
 val releaseStorePassword = resolveSigningProp("KEYSTORE_PASSWORD", "release.storePassword")
 val releaseKeyAlias = resolveSigningProp("KEY_ALIAS", "release.keyAlias")
 val releaseKeyPassword = resolveSigningProp("KEY_PASSWORD", "release.keyPassword")
-val releaseKeystoreFile = releaseStoreFilePath?.let { file(it) }
+val releaseKeystoreFile = resolveKeystoreFile(releaseStoreFilePath)
 val hasReleaseSigning = releaseKeystoreFile != null &&
     releaseKeystoreFile.exists() &&
     !releaseStorePassword.isNullOrBlank() &&
     !releaseKeyAlias.isNullOrBlank() &&
     !releaseKeyPassword.isNullOrBlank()
+
+if (hasReleaseSigning) {
+    println("Signing release APK with: RELEASE keystore")
+} else {
+    if (System.getenv("CI") == "true") {
+        throw GradleException(
+            "Release signing keystore is missing or incomplete in CI. " +
+                "Ensure KEYSTORE_FILE, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD are set."
+        )
+    }
+    println("WARNING: Signing release APK with DEBUG keystore")
+}
 
 android {
     namespace = "ru.gymn19.schedulewidget"
@@ -36,8 +58,8 @@ android {
         applicationId = "ru.gymn19.schedulewidget"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.1.0"
+        versionCode = 6
+        versionName = "1.1.1"
         buildConfigField("String", "GITHUB_REPO", "\"seven7sas/gymn19-schedule\"")
     }
 
