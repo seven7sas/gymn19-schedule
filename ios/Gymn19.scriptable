@@ -1,0 +1,10 @@
+{
+  "always_run_in_app": false,
+  "icon": {
+    "color": "red",
+    "glyph": "calendar-alt"
+  },
+  "name": "Расписание 19",
+  "script": "// Расписание 19 — загрузчик Scriptable\nconst CORE_URL = \"https://raw.githubusercontent.com/seven7sas/gymn19-schedule/master/ios/gymn19-core.js\";\nconst UPDATE_INTERVAL_MS = 12 * 60 * 60 * 1000;\n\nconst fm = FileManager.local();\nconst corePath = fm.joinPath(fm.cacheDirectory(), \"gymn19_core.js\");\nconst hasCache = fm.fileExists(corePath);\nconst lastMod = hasCache ? fm.modificationDate(corePath) : null;\nconst isStale = !lastMod || (Date.now() - lastMod.getTime() >= UPDATE_INTERVAL_MS);\n\nlet code = hasCache ? fm.readString(corePath) : null;\n\nif (!hasCache || isStale || !config.runsInWidget) {\n  try {\n    const req = new Request(`${CORE_URL}?t=${Date.now()}`);\n    req.timeoutInterval = 5;\n    const fresh = await req.loadString();\n    if (req.response && req.response.statusCode === 200 && fresh.includes(\"GYMN19_CORE\")) {\n      fm.writeString(corePath, fresh);\n      code = fresh;\n    }\n  } catch (e) {}\n}\n\nif (!code) {\n  const w = new ListWidget();\n  w.setPadding(14, 14, 14, 14);\n  const title = w.addText(\"Расписание 19\");\n  title.font = Font.boldSystemFont(15);\n  w.addSpacer(4);\n  const err = w.addText(\"Нет подключения к интернету для первой загрузки.\");\n  err.font = Font.systemFont(12);\n  err.textOpacity = 0.7;\n  if (config.runsInWidget) {\n    Script.setWidget(w);\n  } else {\n    await w.presentMedium();\n  }\n  Script.complete();\n} else {\n  const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;\n  await new AsyncFunction(code)();\n}\n",
+  "share_sheet_inputs": []
+}
