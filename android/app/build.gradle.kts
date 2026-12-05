@@ -58,8 +58,8 @@ android {
         applicationId = "ru.gymn19.schedulewidget"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "1.2.0"
+        versionCode = 10
+        versionName = "1.2.1"
         buildConfigField("String", "GITHUB_REPO", "\"seven7sas/gymn19-schedule\"")
     }
 
