@@ -76,14 +76,14 @@ pub struct BaseLesson {
     pub room: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TeacherBaseLesson {
     pub num: u8,
     pub class_name: String,
     pub room: String,
 }
 
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RoomSlot {
     pub num: u8,
     pub class_names: Vec<String>,

@@ -1,3 +1,4 @@
+use futures_util::future::try_join;
 use serde::Deserialize;
 use worker::{D1Database, Result};
 
@@ -7,25 +8,28 @@ const UPSERT_PING_SQL: &str = "INSERT INTO clients (id, platform, first_seen, la
      VALUES (?1, ?2, ?3, ?3) \
      ON CONFLICT(id) DO UPDATE SET last_seen = excluded.last_seen, platform = excluded.platform";
 
-const STATS_QUERY_SQL: &str = "SELECT \
+const ACTIVE_STATS_SQL: &str = "SELECT \
      COALESCE(SUM(CASE WHEN last_seen = ?1 THEN 1 ELSE 0 END), 0) AS dau, \
-     COALESCE(SUM(CASE WHEN last_seen >= ?2 THEN 1 ELSE 0 END), 0) AS wau, \
-     COUNT(*) AS total, \
-     COALESCE(SUM(CASE WHEN last_seen >= ?2 AND platform = 'android' THEN 1 ELSE 0 END), 0) AS wau_android, \
-     COALESCE(SUM(CASE WHEN last_seen >= ?2 AND platform = 'ios' THEN 1 ELSE 0 END), 0) AS wau_ios, \
-     COALESCE(SUM(CASE WHEN platform = 'android' THEN 1 ELSE 0 END), 0) AS total_android, \
-     COALESCE(SUM(CASE WHEN platform = 'ios' THEN 1 ELSE 0 END), 0) AS total_ios \
-     FROM clients";
+     COUNT(*) AS wau, \
+     COALESCE(SUM(CASE WHEN platform = 'android' THEN 1 ELSE 0 END), 0) AS wau_android, \
+     COALESCE(SUM(CASE WHEN platform = 'ios' THEN 1 ELSE 0 END), 0) AS wau_ios \
+     FROM clients \
+     WHERE last_seen >= ?2";
+
+const TOTAL_PLATFORMS_SQL: &str = "SELECT platform, COUNT(*) AS cnt FROM clients GROUP BY platform";
 
 #[derive(Debug, Deserialize, Default)]
-struct RawStatsRow {
+struct ActiveStatsRow {
     dau: u64,
     wau: u64,
-    total: u64,
     wau_android: u64,
     wau_ios: u64,
-    total_android: u64,
-    total_ios: u64,
+}
+
+#[derive(Debug, Deserialize)]
+struct PlatformCountRow {
+    platform: String,
+    cnt: u64,
 }
 
 pub async fn upsert_client_ping(
@@ -41,21 +45,41 @@ pub async fn upsert_client_ping(
 }
 
 pub async fn query_stats(db: &D1Database, today: &str, week_start: &str) -> Result<StatsResponse> {
-    let stmt = db.prepare(STATS_QUERY_SQL);
-    let query = stmt.bind(&[today.into(), week_start.into()])?;
-    let row = query.first::<RawStatsRow>(None).await?.unwrap_or_default();
+    let active_query = db
+        .prepare(ACTIVE_STATS_SQL)
+        .bind(&[today.into(), week_start.into()])?;
+    let totals_query = db.prepare(TOTAL_PLATFORMS_SQL);
+
+    let (active_opt, totals_res) = try_join(
+        active_query.first::<ActiveStatsRow>(None),
+        totals_query.all(),
+    )
+    .await?;
+
+    let active = active_opt.unwrap_or_default();
+    let total_rows = totals_res.results::<PlatformCountRow>()?;
+
+    let mut total_android = 0u64;
+    let mut total_ios = 0u64;
+    for row in total_rows {
+        match row.platform.as_str() {
+            "android" => total_android = total_android.saturating_add(row.cnt),
+            "ios" => total_ios = total_ios.saturating_add(row.cnt),
+            _ => {}
+        }
+    }
 
     Ok(StatsResponse {
-        dau: row.dau,
-        wau: row.wau,
-        total: row.total,
+        dau: active.dau,
+        wau: active.wau,
+        total: total_android.saturating_add(total_ios),
         platforms: PlatformBreakdown {
-            android: row.wau_android,
-            ios: row.wau_ios,
+            android: active.wau_android,
+            ios: active.wau_ios,
         },
         total_platforms: PlatformBreakdown {
-            android: row.total_android,
-            ios: row.total_ios,
+            android: total_android,
+            ios: total_ios,
         },
     })
 }

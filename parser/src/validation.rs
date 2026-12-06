@@ -6,25 +6,28 @@ const MAX_DATE_OFFSET_DAYS: i64 = 14;
 
 /// Validates an optional `YYYY-MM-DD` date string against `today_msk` within `±14` days.
 pub fn validate_date(date_param: Option<&str>, today_msk: NaiveDate) -> Result<NaiveDate, String> {
+    if let Some(raw_str) = date_param
+        && raw_str.chars().any(char::is_control)
+    {
+        return Err("Parameter 'date' contains control characters".to_string());
+    }
+
     let Some(raw) = date_param.map(str::trim).filter(|s| !s.is_empty()) else {
         return Ok(today_msk);
     };
 
     if raw.len() != 10 {
-        return Err(format!(
-            "Invalid date format '{}', expected YYYY-MM-DD",
-            raw
-        ));
+        return Err("Invalid date format, expected YYYY-MM-DD".to_string());
     }
 
     let parsed = NaiveDate::parse_from_str(raw, "%Y-%m-%d")
-        .map_err(|_| format!("Invalid calendar date '{}'", raw))?;
+        .map_err(|_| "Invalid calendar date".to_string())?;
 
     let diff = (parsed - today_msk).num_days().abs();
     if diff > MAX_DATE_OFFSET_DAYS {
         return Err(format!(
-            "Date '{}' is out of allowed range (±{} days)",
-            raw, MAX_DATE_OFFSET_DAYS
+            "Date is out of allowed range (±{} days)",
+            MAX_DATE_OFFSET_DAYS
         ));
     }
 
