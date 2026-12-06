@@ -19,7 +19,11 @@ object ScheduleApiClient {
         runCatching { parseStringArray(getString("$BASE_URL/api/classes")) }
     }
 
-    suspend fun fetchSchedule(className: String, date: String? = null): Result<ScheduleResponse> =
+    suspend fun fetchSchedule(
+        className: String,
+        date: String? = null,
+        rev: String? = null
+    ): Result<ScheduleResponse> =
         withContext(Dispatchers.IO) {
             runCatching {
                 val encodedClass = URLEncoder.encode(className.trim(), "UTF-8")
@@ -27,6 +31,9 @@ object ScheduleApiClient {
                     append("$BASE_URL/api/schedule?class=$encodedClass")
                     if (!date.isNullOrBlank()) {
                         append("&date=").append(URLEncoder.encode(date.trim(), "UTF-8"))
+                    }
+                    if (!rev.isNullOrBlank()) {
+                        append("&rev=").append(URLEncoder.encode(rev.trim(), "UTF-8"))
                     }
                 }
                 ScheduleResponse.fromJsonString(getString(url))

@@ -36,6 +36,7 @@ import ru.gymn19.schedulewidget.databinding.ActivityMainBinding
 import ru.gymn19.schedulewidget.databinding.DialogSettingsBinding
 import ru.gymn19.schedulewidget.network.ScheduleApiClient
 import ru.gymn19.schedulewidget.util.BackgroundSettingsHelper
+import ru.gymn19.schedulewidget.util.FcmTopicManager
 import ru.gymn19.schedulewidget.util.ScheduleChangeDetector
 import ru.gymn19.schedulewidget.util.ScheduleDateHelper
 import ru.gymn19.schedulewidget.util.SharedPreferencesSnapshotStore
@@ -83,6 +84,7 @@ class MainActivity : AppCompatActivity() {
                     prefs.changeNotificationsEnabled = true
                     sw?.isChecked = true
                     pendingNotifyClassLayout?.visibility = View.VISIBLE
+                    FcmTopicManager.syncTopics(this)
                 }
                 null -> {}
             }
@@ -106,6 +108,7 @@ class MainActivity : AppCompatActivity() {
         applyClassFromIntent(intent)
         selectedDayIndex = resolveInitialDayIndex(intent)
         ScheduleSyncManager.ensurePeriodicSyncScheduled(this)
+        FcmTopicManager.syncTopics(this)
 
         setupRecyclerView()
         setupClassSelector()
@@ -226,6 +229,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         renderFromCache()
+        FcmTopicManager.syncTopics(this)
         fetchSelectedDay(forceIgnoreCooldown = true)
     }
 
@@ -394,6 +398,7 @@ class MainActivity : AppCompatActivity() {
                 return@setOnCheckedChangeListener
             }
             prefs.changeNotificationsEnabled = checked
+            FcmTopicManager.syncTopics(this)
             refreshNotifyClassLabel()
         }
 
@@ -483,6 +488,7 @@ class MainActivity : AppCompatActivity() {
                 if (effectiveClass.isNotBlank()) {
                     SharedPreferencesSnapshotStore(this).clearClassSnapshots(effectiveClass)
                 }
+                FcmTopicManager.syncTopics(this)
             }
             onUpdated()
             picker.dismiss()

@@ -13,6 +13,13 @@ serde_json = "1.0"
 encoding_rs = "0.8"
 chrono = { version = "0.4", default-features = false, features = ["serde"] }
 futures-util = { version = "0.3", default-features = false, features = ["std"] }
+sha2 = { version = "0.10", default-features = false }
+base64 = "0.22"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = "0.3"
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
 
 [profile.release]
 opt-level = "s"

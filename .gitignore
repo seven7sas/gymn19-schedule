@@ -22,6 +22,7 @@ local.properties
 *.jks
 *.keystore
 release-keystore.jks
+android/app/google-services.json
 captures/
 
 # JetBrains IDEA / Android Studio / VS Code

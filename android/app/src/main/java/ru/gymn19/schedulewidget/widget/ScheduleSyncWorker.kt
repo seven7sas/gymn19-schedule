@@ -5,8 +5,6 @@ import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import ru.gymn19.schedulewidget.data.SchedulePrefs
 import ru.gymn19.schedulewidget.util.UsagePingManager
-import java.time.DayOfWeek
-import java.time.LocalDate
 import java.time.LocalTime
 
 class ScheduleSyncWorker(
@@ -15,13 +13,12 @@ class ScheduleSyncWorker(
 ) : CoroutineWorker(appContext, params) {
 
     override suspend fun doWork(): Result {
-        val nowDate = LocalDate.now()
         val nowTime = LocalTime.now()
 
-        // Skip network requests on Sunday or outside 06:30..17:00
-        if (nowDate.dayOfWeek == DayOfWeek.SUNDAY ||
-            nowTime.isBefore(LocalTime.of(6, 30)) ||
-            nowTime.isAfter(LocalTime.of(17, 0))
+        // Skip network requests only overnight (23:00..06:30); Sunday and evenings are synced
+        // because substitutions for the next school day are frequently posted then.
+        if (nowTime.isBefore(LocalTime.of(6, 30)) ||
+            nowTime.isAfter(LocalTime.of(23, 0))
         ) {
             return Result.success()
         }

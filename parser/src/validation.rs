@@ -105,13 +105,40 @@ pub fn validate_lesson_param(raw: Option<&str>) -> Result<Option<u8>, String> {
     Ok(Some(num))
 }
 
+/// Validates optional `rev` query parameter (exact 8 ASCII hex chars `[0-9a-f]{8}`).
+pub fn validate_rev_param(raw: Option<&str>) -> Result<Option<String>, String> {
+    let Some(trimmed) = raw.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+
+    let bytes = trimmed.as_bytes();
+    if bytes.len() != 8 || !bytes.iter().all(|b| b.is_ascii_hexdigit()) {
+        return Err("Parameter 'rev' must be 8 hex characters".to_string());
+    }
+
+    Ok(Some(trimmed.to_ascii_lowercase()))
+}
+
 /// Canonical cache key for `/api/schedule`, ignoring unknown query params and case/spaces.
 pub fn schedule_cache_key(class_name: &str, date: NaiveDate) -> String {
-    format!(
-        "https://gymn19-cache.internal/api/schedule?class={}&date={}",
-        normalize_class_key(class_name),
-        date
-    )
+    schedule_cache_key_with_rev(class_name, date, None)
+}
+
+/// Canonical cache key for `/api/schedule` with an optional verified D1 `rev`.
+pub fn schedule_cache_key_with_rev(class_name: &str, date: NaiveDate, rev: Option<&str>) -> String {
+    match rev {
+        Some(r) => format!(
+            "https://gymn19-cache.internal/api/schedule?class={}&date={}&rev={}",
+            normalize_class_key(class_name),
+            date,
+            r
+        ),
+        None => format!(
+            "https://gymn19-cache.internal/api/schedule?class={}&date={}",
+            normalize_class_key(class_name),
+            date
+        ),
+    }
 }
 
 /// Canonical cache key for `/api/teacher`, ignoring unknown query params and extra spaces/case.
@@ -382,6 +409,31 @@ mod tests {
                 "color": "8C3B3E",
                 "cacheSeconds": 300
             })
+        );
+    }
+
+    #[test]
+    fn validates_rev_param_and_cache_key_with_rev() {
+        assert_eq!(validate_rev_param(None).unwrap(), None);
+        assert_eq!(validate_rev_param(Some("  ")).unwrap(), None);
+        assert_eq!(
+            validate_rev_param(Some("a1b2c3d4")).unwrap(),
+            Some("a1b2c3d4".to_string())
+        );
+        assert_eq!(
+            validate_rev_param(Some("DEADBEEF")).unwrap(),
+            Some("deadbeef".to_string())
+        );
+
+        assert!(validate_rev_param(Some("a1b2c3d")).is_err());
+        assert!(validate_rev_param(Some("a1b2c3d45")).is_err());
+        assert!(validate_rev_param(Some("a1b2c3dg")).is_err());
+        assert!(validate_rev_param(Some("a1b2c3d\n")).is_err());
+
+        let date = NaiveDate::from_ymd_opt(2026, 12, 7).unwrap();
+        assert_eq!(
+            schedule_cache_key_with_rev("9А", date, Some("deadbeef")),
+            "https://gymn19-cache.internal/api/schedule?class=9а&date=2026-12-07&rev=deadbeef"
         );
     }
 }

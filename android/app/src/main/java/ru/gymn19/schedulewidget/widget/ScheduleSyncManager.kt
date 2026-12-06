@@ -27,13 +27,13 @@ object ScheduleSyncManager {
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()
 
-        val request = PeriodicWorkRequestBuilder<ScheduleSyncWorker>(30, TimeUnit.MINUTES)
+        val request = PeriodicWorkRequestBuilder<ScheduleSyncWorker>(15, TimeUnit.MINUTES)
             .setConstraints(constraints)
             .build()
 
         WorkManager.getInstance(context.applicationContext).enqueueUniquePeriodicWork(
             WORK_NAME,
-            ExistingPeriodicWorkPolicy.KEEP,
+            ExistingPeriodicWorkPolicy.UPDATE,
             request
         )
     }
@@ -65,7 +65,11 @@ object ScheduleSyncManager {
         return Result.success(schedule)
     }
 
-    suspend fun syncBackground(context: Context, className: String): Result<ScheduleResponse> {
+    suspend fun syncBackground(
+        context: Context,
+        className: String,
+        rev: String? = null
+    ): Result<ScheduleResponse> {
         val prefs = SchedulePrefs(context)
         val store = SharedPreferencesSnapshotStore(context)
         val today = LocalDate.now()
@@ -80,7 +84,7 @@ object ScheduleSyncManager {
         if (className.isNotBlank()) {
             for (date in trackedDates) {
                 val dateStr = date.toString()
-                val res = ScheduleApiClient.fetchSchedule(className, dateStr)
+                val res = ScheduleApiClient.fetchSchedule(className, dateStr, rev = rev)
                 if (firstResult == null) {
                     firstResult = res
                 }
@@ -107,7 +111,7 @@ object ScheduleSyncManager {
         if (notifyClass.isNotBlank() && !notifySameAsMain) {
             for (date in trackedDates) {
                 val dateStr = date.toString()
-                val res = ScheduleApiClient.fetchSchedule(notifyClass, dateStr)
+                val res = ScheduleApiClient.fetchSchedule(notifyClass, dateStr, rev = rev)
                 if (firstResult == null) {
                     firstResult = res
                 }

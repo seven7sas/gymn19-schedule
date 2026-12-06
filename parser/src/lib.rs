@@ -1,3 +1,4 @@
+pub mod fcm;
 pub mod merge;
 pub mod models;
 pub mod parser;
@@ -13,13 +14,18 @@ use futures_util::future::{Either, select, try_join_all, try_join4};
 use serde::de::DeserializeOwned;
 use worker::*;
 
+use crate::fcm::{
+    GLOBAL_FCM_TOPIC, compute_live_rev, compute_push_topics, read_live_state,
+    send_schedule_changed_pushes, upsert_live_state,
+};
 use crate::merge::{
     LiveScheduleData, compute_free_rooms, merge_schedule, merge_teacher_schedule, moscow_today,
     russian_day_name,
 };
 use crate::models::{
-    BadgeResponse, BellScheduleResponse, ClassReleasesResponse, ErrorResponse, PingRequest,
-    RoomReservationsResponse, RoomSlot, StatsResponse, SubstitutionsResponse, TeacherBaseLesson,
+    BadgeResponse, BellScheduleResponse, ClassReleasesResponse, ErrorResponse, LiveSnapshotPayload,
+    PingRequest, RoomReservationsResponse, RoomSlot, StatsResponse, SubstitutionsResponse,
+    TeacherBaseLesson,
 };
 use crate::parser::{
     extract_index_pages, find_class_file, normalize_text_key, parse_class_schedule_page,
@@ -27,9 +33,10 @@ use crate::parser::{
 };
 use crate::stats::{query_stats, render_stats_html, upsert_client_ping};
 use crate::validation::{
-    StatsMetric, free_rooms_cache_key, schedule_cache_key, stats_badge_cache_key,
+    StatsMetric, free_rooms_cache_key, schedule_cache_key_with_rev, stats_badge_cache_key,
     teacher_cache_key, validate_class_param, validate_date, validate_lesson_param,
-    validate_platform, validate_stats_metric, validate_teacher_param, validate_uuid_v4,
+    validate_platform, validate_rev_param, validate_stats_metric, validate_teacher_param,
+    validate_uuid_v4,
 };
 
 const UPSTREAM_BASE: &str = "https://rasp.gymn19.ru";
@@ -95,6 +102,79 @@ async fn main(req: Request, env: Env, _ctx: Context) -> Result<Response> {
     }
 
     Ok(resp)
+}
+
+#[event(scheduled)]
+async fn scheduled(_event: ScheduledEvent, env: Env, _ctx: ScheduleContext) {
+    let (substitutions, releases, bells, reservations) = match fetch_live_data_direct().await {
+        Ok(res) => res,
+        Err(err) => {
+            console_error!("scheduled live fetch error: {}", err);
+            return;
+        }
+    };
+
+    let snapshot = LiveSnapshotPayload {
+        substitutions,
+        releases,
+        bells,
+        reservations,
+    };
+
+    let canonical_json = match serde_json::to_string(&snapshot) {
+        Ok(json) => json,
+        Err(e) => {
+            console_error!("scheduled snapshot serialization error: {}", e);
+            return;
+        }
+    };
+
+    let new_rev = compute_live_rev(&canonical_json);
+    let db = match env.d1("DB") {
+        Ok(db) => db,
+        Err(e) => {
+            console_error!("scheduled D1 binding error: {}", e);
+            return;
+        }
+    };
+
+    let existing = match read_live_state(&db).await {
+        Ok(row) => row,
+        Err(e) => {
+            console_error!("scheduled D1 read_live_state error: {}", e);
+            return;
+        }
+    };
+
+    if let Some(ref prev) = existing
+        && prev.rev == new_rev
+    {
+        return;
+    }
+
+    let updated_at = Date::now().to_string();
+    if let Err(e) = upsert_live_state(&db, &new_rev, &canonical_json, &updated_at).await {
+        console_error!("scheduled D1 upsert_live_state error: {}", e);
+        return;
+    }
+
+    let Some(prev) = existing else {
+        // First run after deploy: baseline stored silently without sending pushes.
+        return;
+    };
+
+    let topics = match serde_json::from_str::<LiveSnapshotPayload>(&prev.payload_json) {
+        Ok(old_payload) => compute_push_topics(&old_payload, &snapshot),
+        Err(e) => {
+            console_warn!(
+                "scheduled previous live_state JSON parse failed ({}); falling back to global topic",
+                e
+            );
+            vec![GLOBAL_FCM_TOPIC.to_string()]
+        }
+    };
+
+    send_schedule_changed_pushes(&env, &topics, &new_rev).await;
 }
 
 async fn handle_classes(_req: Request, _ctx: RouteContext<()>) -> Result<Response> {
@@ -376,7 +456,7 @@ async fn handle_free_rooms(req: Request, _ctx: RouteContext<()>) -> Result<Respo
     build_json_response(200, &body, Some(API_CACHE_TTL_SECS), true)
 }
 
-async fn handle_schedule(req: Request, _ctx: RouteContext<()>) -> Result<Response> {
+async fn handle_schedule(req: Request, ctx: RouteContext<()>) -> Result<Response> {
     let url = match req.url() {
         Ok(u) => u,
         Err(_) => return json_error(400, "Invalid request URL", true),
@@ -384,10 +464,12 @@ async fn handle_schedule(req: Request, _ctx: RouteContext<()>) -> Result<Respons
 
     let mut class_param: Option<String> = None;
     let mut date_param: Option<String> = None;
+    let mut rev_param: Option<String> = None;
     for (k, v) in url.query_pairs() {
         match k.as_ref() {
             "class" => class_param = Some(v.into_owned()),
             "date" => date_param = Some(v.into_owned()),
+            "rev" => rev_param = Some(v.into_owned()),
             _ => {}
         }
     }
@@ -406,8 +488,21 @@ async fn handle_schedule(req: Request, _ctx: RouteContext<()>) -> Result<Respons
     let date_str = target_date.to_string();
     let day_name = russian_day_name(target_date);
 
+    let mut verified_rev: Option<String> = None;
+    let mut d1_live_payload: Option<LiveSnapshotPayload> = None;
+    if let Ok(Some(candidate_rev)) = validate_rev_param(rev_param.as_deref())
+        && let Ok(db) = ctx.env.d1("DB")
+        && let Ok(Some(row)) = read_live_state(&db).await
+        && row.rev == candidate_rev
+        && let Ok(parsed) = serde_json::from_str::<LiveSnapshotPayload>(&row.payload_json)
+    {
+        verified_rev = Some(candidate_rev);
+        d1_live_payload = Some(parsed);
+    }
+
     let cache = Cache::default();
-    let response_cache_key = schedule_cache_key(&raw_class, target_date);
+    let response_cache_key =
+        schedule_cache_key_with_rev(&raw_class, target_date, verified_rev.as_deref());
 
     if let Ok(Some(mut cached)) = cache.get(&response_cache_key, true).await {
         let _ = cached.headers_mut().set("Access-Control-Allow-Origin", "*");
@@ -447,11 +542,20 @@ async fn handle_schedule(req: Request, _ctx: RouteContext<()>) -> Result<Respons
             .unwrap_or_else(|| (raw_class.clone(), Vec::new()))
     };
 
-    let (substitutions, releases, bells, reservations) = match fetch_live_data(&cache).await {
-        Ok(res) => res,
-        Err(err) => {
-            console_error!("handle_schedule live data error: {}", err);
-            return json_error(502, UPSTREAM_UNAVAILABLE_MSG, true);
+    let (substitutions, releases, bells, reservations) = if let Some(live) = d1_live_payload {
+        (
+            live.substitutions,
+            live.releases,
+            live.bells,
+            live.reservations,
+        )
+    } else {
+        match fetch_live_data(&cache).await {
+            Ok(res) => res,
+            Err(err) => {
+                console_error!("handle_schedule live data error: {}", err);
+                return json_error(502, UPSTREAM_UNAVAILABLE_MSG, true);
+            }
         }
     };
 
@@ -571,6 +675,59 @@ async fn load_rooms_dataset(
     }
 
     Ok(parsed)
+}
+
+async fn fetch_live_data_direct() -> std::result::Result<
+    (
+        SubstitutionsResponse,
+        ClassReleasesResponse,
+        BellScheduleResponse,
+        RoomReservationsResponse,
+    ),
+    String,
+> {
+    try_join4(
+        fetch_json_direct::<SubstitutionsResponse>(&format!(
+            "{}/api/schedule-upload/substitutions",
+            UPSTREAM_BASE
+        )),
+        fetch_json_direct::<ClassReleasesResponse>(&format!(
+            "{}/api/schedule-upload/class-releases",
+            UPSTREAM_BASE
+        )),
+        fetch_json_direct::<BellScheduleResponse>(&format!(
+            "{}/api/schedule-upload/bell-schedule",
+            UPSTREAM_BASE
+        )),
+        fetch_json_direct::<RoomReservationsResponse>(&format!(
+            "{}/api/schedule-upload/room-reservations",
+            UPSTREAM_BASE
+        )),
+    )
+    .await
+}
+
+async fn fetch_json_direct<T: DeserializeOwned>(url: &str) -> std::result::Result<T, String> {
+    let parsed_url = Url::parse(url).map_err(|e| format!("Invalid upstream URL {}: {}", url, e))?;
+    let bytes = with_timeout(
+        async {
+            let mut resp = Fetch::Url(parsed_url)
+                .send()
+                .await
+                .map_err(|e| format!("Upstream fetch failed for {}: {}", url, e))?;
+
+            let status = resp.status_code();
+            if status != 200 {
+                return Err(format!("Upstream {} returned HTTP {}", url, status));
+            }
+
+            read_bounded_response_body(&mut resp, MAX_UPSTREAM_BODY_BYTES).await
+        },
+        UPSTREAM_TIMEOUT_MS,
+    )
+    .await?;
+
+    serde_json::from_slice(&bytes).map_err(|e| format!("Failed parsing JSON from {}: {}", url, e))
 }
 
 async fn fetch_live_data(

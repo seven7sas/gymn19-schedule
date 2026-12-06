@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -92,13 +92,13 @@ pub struct RoomSlot {
     pub raw_occupied: bool,
 }
 
-#[derive(Debug, Clone, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct SubstitutionsResponse {
     pub substitutions: Vec<Substitution>,
 }
 
-#[derive(Debug, Clone, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct GroupMove {
     pub subject: String,
@@ -108,7 +108,7 @@ pub struct GroupMove {
     pub class_names: Vec<String>,
 }
 
-#[derive(Debug, Clone, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Substitution {
     pub date: String,
@@ -147,13 +147,13 @@ impl Substitution {
     }
 }
 
-#[derive(Debug, Clone, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ClassReleasesResponse {
     pub releases: Vec<ClassRelease>,
 }
 
-#[derive(Debug, Clone, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ClassRelease {
     pub class_name: String,
@@ -162,20 +162,20 @@ pub struct ClassRelease {
     pub reason: Option<String>,
 }
 
-#[derive(Debug, Clone, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct BellScheduleResponse {
     pub default: Option<String>,
-    pub overrides: HashMap<String, String>,
+    pub overrides: BTreeMap<String, String>,
 }
 
-#[derive(Debug, Clone, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct RoomReservationsResponse {
     pub reservations: Vec<RoomReservation>,
 }
 
-#[derive(Debug, Clone, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct RoomReservation {
     pub id: String,
@@ -186,7 +186,7 @@ pub struct RoomReservation {
     pub moves: Vec<RoomMove>,
 }
 
-#[derive(Debug, Clone, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
 #[serde(default, rename_all = "camelCase")]
 pub struct RoomMove {
     pub lesson: Option<u8>,
@@ -207,6 +207,15 @@ impl RoomMove {
             Some(_) => true,
         }
     }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
+pub struct LiveSnapshotPayload {
+    pub substitutions: SubstitutionsResponse,
+    pub releases: ClassReleasesResponse,
+    pub bells: BellScheduleResponse,
+    pub reservations: RoomReservationsResponse,
 }
 
 #[derive(Debug, Clone, Deserialize)]

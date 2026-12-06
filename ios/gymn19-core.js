@@ -1,5 +1,5 @@
 // GYMN19_CORE
-const SCRIPT_VERSION = "1.0.3";
+const SCRIPT_VERSION = "1.0.4";
 const CORE_RAW_URL = "https://raw.githubusercontent.com/seven7sas/gymn19-schedule/master/ios/gymn19-core.js";
 // ================= БАЗОВЫЕ КОНСТАНТЫ =================
 const API_BASE = "https://gymn19-schedule-parser.gymn19.workers.dev";
@@ -98,11 +98,18 @@ function loadConfig() {
   return merged;
 }
 
+function notifSnapPath(clsName) {
+  const fm = FileManager.local();
+  return fm.joinPath(fm.documentsDirectory(), `gymn19_notif_${safeKey(clsName)}.json`);
+}
+
 function resetNotifSnapshot(clsName) {
   try {
     const fm = FileManager.local();
-    const p = cachePath(`notif_${safeKey(clsName)}`);
-    if (fm.fileExists(p)) fm.remove(p);
+    const docPath = notifSnapPath(clsName);
+    if (fm.fileExists(docPath)) fm.remove(docPath);
+    const legacyPath = cachePath(`notif_${safeKey(clsName)}`);
+    if (fm.fileExists(legacyPath)) fm.remove(legacyPath);
   } catch (e) {}
 }
 
@@ -326,8 +333,8 @@ function formatNotificationLine(l, dayTag, oldSubject) {
 async function checkAndNotifyChanges(notifyClass, cfg, prefetchedMap) {
   if (!cfg.notifications) return;
 
-  const snapFile = cachePath(`notif_${safeKey(notifyClass)}`);
-  const prevSnap = readJson(snapFile);
+  const snapFile = notifSnapPath(notifyClass);
+  const prevSnap = readJson(snapFile) || readJson(cachePath(`notif_${safeKey(notifyClass)}`));
   const nowMs = Date.now();
   const dates = [];
   const daysAhead = Number(cfg.notifyDaysAhead ?? 3);
@@ -392,12 +399,19 @@ async function checkAndNotifyChanges(notifyClass, cfg, prefetchedMap) {
     };
   }
 
-  if (Object.keys(nextSnap).length) writeJson(snapFile, nextSnap);
+  if (!Object.keys(nextSnap).length) return;
+
+  const latestOnDisk = readJson(snapFile);
+  const prevMeta = (latestOnDisk && latestOnDisk._meta) || (prevSnap && prevSnap._meta) || {};
+  const changesSig = changes.join("\n");
 
   if (!prevSnap) {
+    nextSnap._meta = prevMeta;
+    writeJson(snapFile, nextSnap);
     if (!config.runsInWidget) {
       try {
         const welcome = new Notification();
+        welcome.identifier = `gymn19_welcome_${safeKey(notifyClass)}`;
         welcome.title = `ИЗМЕНЕНИЯ РАСПИСАНИЯ · ${classTitle}`;
         welcome.body = `Уведомления для ${classTitle} включены. При новой замене или отмене придёт пуш.`;
         welcome.sound = "default";
@@ -407,10 +421,21 @@ async function checkAndNotifyChanges(notifyClass, cfg, prefetchedMap) {
     return;
   }
 
-  if (!changes.length) return;
+  const alreadyNotifiedSame =
+    changes.length > 0 &&
+    prevMeta.lastNotifiedSig === changesSig &&
+    (Date.now() - Number(prevMeta.lastNotifiedAt || 0)) < 10 * 60 * 1000;
+
+  nextSnap._meta = changes.length && !alreadyNotifiedSame
+    ? { lastNotifiedSig: changesSig, lastNotifiedAt: Date.now() }
+    : prevMeta;
+  writeJson(snapFile, nextSnap);
+
+  if (!changes.length || alreadyNotifiedSame) return;
 
   try {
     const n = new Notification();
+    n.identifier = `gymn19_change_${safeKey(notifyClass)}`;
     n.title = changes.length === 1
       ? `ИЗМЕНЕНИЯ РАСПИСАНИЯ · ${classTitle}`
       : `ИЗМЕНЕНИЯ РАСПИСАНИЯ (${changes.length}) · ${classTitle}`;
