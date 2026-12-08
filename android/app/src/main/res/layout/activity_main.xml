@@ -203,36 +203,15 @@
             app:cornerRadius="10dp" />
     </LinearLayout>
 
-    <!-- Date label + Quick "Today" button -->
-    <LinearLayout
+    <!-- Date label -->
+    <TextView
+        android:id="@+id/tvDateLabel"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="6dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
-
-        <TextView
-            android:id="@+id/tvDateLabel"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:textColor="@color/text_secondary"
-            android:textSize="13sp"
-            android:textStyle="bold" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/btnJumpToday"
-            style="@style/Widget.Material3.Button.TextButton"
-            android:layout_width="wrap_content"
-            android:layout_height="30dp"
-            android:insetTop="0dp"
-            android:insetBottom="0dp"
-            android:minHeight="0dp"
-            android:paddingHorizontal="10dp"
-            android:text="@string/today"
-            android:textSize="12sp"
-            android:visibility="gone" />
-    </LinearLayout>
+        android:textColor="@color/text_secondary"
+        android:textSize="13sp"
+        android:textStyle="bold" />
 
     <!-- Class release banner -->
     <com.google.android.material.card.MaterialCardView

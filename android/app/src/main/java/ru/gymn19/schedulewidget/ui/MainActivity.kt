@@ -250,10 +250,6 @@ class MainActivity : AppCompatActivity() {
         dayButtons.forEachIndexed { idx, btn ->
             btn.setOnClickListener { selectDay(idx) }
         }
-
-        binding.btnJumpToday.setOnClickListener {
-            selectDay(ScheduleDateHelper.defaultDayIndex())
-        }
     }
 
     private fun selectDay(idx: Int) {
@@ -551,14 +547,11 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun renderFromCache(offlineError: String? = null) {
-        val today = LocalDate.now()
+        val today = ScheduleDateHelper.todayMsk()
         val targetDate = ScheduleDateHelper.dateForIndex(selectedDayIndex, today)
         val dateStr = targetDate.toString()
 
         binding.tvDateLabel.text = ScheduleDateHelper.formatHeaderDate(targetDate, today)
-        val realTodayIdx = ScheduleDateHelper.realTodayIndex(today)
-        binding.btnJumpToday.visibility =
-            if (realTodayIdx != null && realTodayIdx != selectedDayIndex) View.VISIBLE else View.GONE
 
         val selected = prefs.selectedClass
         val syncTime = prefs.formatLastUpdateTime()

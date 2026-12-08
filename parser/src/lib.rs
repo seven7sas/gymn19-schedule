@@ -19,8 +19,8 @@ use crate::fcm::{
     send_schedule_changed_pushes, upsert_live_state,
 };
 use crate::merge::{
-    LiveScheduleData, compute_free_rooms, merge_schedule, merge_teacher_schedule, moscow_today,
-    russian_day_name,
+    LiveScheduleData, compute_free_rooms, expand_substitutions_with_absences, merge_schedule,
+    merge_teacher_schedule, moscow_today, russian_day_name,
 };
 use crate::models::{
     BadgeResponse, BellScheduleResponse, ClassReleasesResponse, ErrorResponse, LiveSnapshotPayload,
@@ -315,8 +315,9 @@ async fn handle_teacher(req: Request, _ctx: RouteContext<()>) -> Result<Response
     };
 
     let Some((canonical_name, day_map)) = teachers_map
-        .into_iter()
+        .iter()
         .find(|(k, _)| normalize_text_key(k) == name_key)
+        .map(|(k, v)| (k.clone(), v.clone()))
     else {
         return json_error(404, &format!("Teacher '{}' not found", raw_name), true);
     };
@@ -337,6 +338,9 @@ async fn handle_teacher(req: Request, _ctx: RouteContext<()>) -> Result<Response
         }
     };
 
+    let expanded_subs =
+        expand_substitutions_with_absences(&date_str, day_name, &substitutions, &teachers_map);
+
     let base_lessons = if day_name == "Воскресенье" {
         Vec::new()
     } else {
@@ -350,7 +354,7 @@ async fn handle_teacher(req: Request, _ctx: RouteContext<()>) -> Result<Response
         base_lessons,
         &rooms_map,
         LiveScheduleData {
-            substitutions: &substitutions,
+            substitutions: &expanded_subs,
             releases: &releases,
             bells: &bells,
             reservations: &reservations,
@@ -559,13 +563,28 @@ async fn handle_schedule(req: Request, ctx: RouteContext<()>) -> Result<Response
         }
     };
 
+    let expanded_subs = if !substitutions.absences.is_empty() && day_name != "Воскресенье"
+    {
+        match load_teachers_dataset(&cache).await {
+            Ok(teachers_map) => expand_substitutions_with_absences(
+                &date_str,
+                day_name,
+                &substitutions,
+                &teachers_map,
+            ),
+            Err(_) => substitutions,
+        }
+    } else {
+        substitutions
+    };
+
     let schedule = merge_schedule(
         &canonical_name,
         &date_str,
         day_name,
         base_lessons,
         LiveScheduleData {
-            substitutions: &substitutions,
+            substitutions: &expanded_subs,
             releases: &releases,
             bells: &bells,
             reservations: &reservations,

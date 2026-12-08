@@ -284,14 +284,14 @@ object ScheduleTimeHelper {
     fun computeBellStatus(
         lessons: List<LessonItem>,
         scheduleDate: String,
-        nowDate: LocalDate = LocalDate.now(),
-        nowTime: LocalTime = LocalTime.now()
+        nowDate: LocalDate = ru.gymn19.schedulewidget.util.ScheduleDateHelper.todayMsk(),
+        nowTime: LocalTime = ru.gymn19.schedulewidget.util.ScheduleDateHelper.nowTimeMsk()
     ): BellStatus? {
         if (scheduleDate != nowDate.toString()) return null
         val activeLessons = lessons.filter { !it.cancelled }
         if (activeLessons.isEmpty()) return null
 
-        val zone = ZoneId.systemDefault()
+        val zone = ru.gymn19.schedulewidget.util.ScheduleDateHelper.MSK_OFFSET
         for (idx in activeLessons.indices) {
             val lesson = activeLessons[idx]
             val (start, end) = parseTimeRange(lesson.time) ?: continue
@@ -328,8 +328,8 @@ object ScheduleTimeHelper {
     fun nextBoundaryMillis(
         lessons: List<LessonItem>,
         scheduleDate: String,
-        nowDate: LocalDate = LocalDate.now(),
-        nowTime: LocalTime = LocalTime.now()
+        nowDate: LocalDate = ru.gymn19.schedulewidget.util.ScheduleDateHelper.todayMsk(),
+        nowTime: LocalTime = ru.gymn19.schedulewidget.util.ScheduleDateHelper.nowTimeMsk()
     ): Long? {
         if (scheduleDate != nowDate.toString()) return null
         var earliest: LocalTime? = null
@@ -344,7 +344,7 @@ object ScheduleTimeHelper {
             }
         }
         val target = earliest ?: return null
-        val zone = ZoneId.systemDefault()
-        return nowDate.atTime(target).atZone(zone).toInstant().toEpochMilli() + 1_500L
+        val zone = ru.gymn19.schedulewidget.util.ScheduleDateHelper.MSK_OFFSET
+        return nowDate.atTime(target).atZone(zone).toInstant().toEpochMilli() + 500L
     }
 }

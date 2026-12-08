@@ -94,8 +94,39 @@ pub struct RoomSlot {
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
 #[serde(default, rename_all = "camelCase")]
+pub struct AbsenceLessonSlot {
+    pub date: String,
+    pub lesson: u8,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase")]
+pub struct TeacherAbsence {
+    pub id: String,
+    pub absent_teacher: String,
+    pub date_from: String,
+    pub date_to: String,
+    pub absence_reason: String,
+    pub lesson_slots: Option<Vec<AbsenceLessonSlot>>,
+}
+
+impl TeacherAbsence {
+    pub fn covers_slot(&self, date: &str, lesson: u8) -> bool {
+        if self.date_from.as_str() > date || self.date_to.as_str() < date {
+            return false;
+        }
+        match &self.lesson_slots {
+            None => true,
+            Some(slots) => slots.iter().any(|s| s.date == date && s.lesson == lesson),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
+#[serde(default, rename_all = "camelCase")]
 pub struct SubstitutionsResponse {
     pub substitutions: Vec<Substitution>,
+    pub absences: Vec<TeacherAbsence>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]

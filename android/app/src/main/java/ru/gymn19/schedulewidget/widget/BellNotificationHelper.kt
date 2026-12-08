@@ -72,7 +72,8 @@ object BellNotificationHelper {
 
         val status = ScheduleTimeHelper.computeBellStatus(schedule.lessons, todayStr, today)
         val targetMillis = status?.targetEndMillis
-        if (status == null || targetMillis == null) {
+        val remainingMs = if (targetMillis != null) targetMillis - System.currentTimeMillis() else 0L
+        if (status == null || targetMillis == null || remainingMs <= 1_000L) {
             cancelNotification(manager)
             return
         }
@@ -128,6 +129,7 @@ object BellNotificationHelper {
             .setUsesChronometer(true)
             .setChronometerCountDown(true)
             .setWhen(targetMillis)
+            .setTimeoutAfter(remainingMs)
             .setContentIntent(pi)
             .build()
 

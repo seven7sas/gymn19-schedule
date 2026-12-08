@@ -4,8 +4,8 @@ use chrono::{DateTime, Datelike, Duration, NaiveDate, Weekday};
 
 use crate::models::{
     BaseLesson, BellScheduleResponse, ClassReleasesResponse, FreeRoomsByLesson, FreeRoomsResponse,
-    LessonItem, RoomReservationsResponse, RoomSlot, ScheduleResponse, SubstitutionsResponse,
-    TeacherBaseLesson, TeacherLessonItem, TeacherScheduleResponse,
+    LessonItem, RoomReservationsResponse, RoomSlot, ScheduleResponse, Substitution,
+    SubstitutionsResponse, TeacherBaseLesson, TeacherLessonItem, TeacherScheduleResponse,
 };
 use crate::parser::{normalize_class_key, normalize_text_key};
 
@@ -87,6 +87,88 @@ pub struct LiveScheduleData<'a> {
     pub releases: &'a ClassReleasesResponse,
     pub bells: &'a BellScheduleResponse,
     pub reservations: &'a RoomReservationsResponse,
+}
+
+/// Expands unresolved teacher `absences` into synthetic `replacementType = "unresolved"` substitutions
+/// for slots that do not yet have an explicit substitution (mirrors `rasp.gymn19.ru/app.js`).
+pub fn expand_substitutions_with_absences(
+    date_str: &str,
+    day_name: &str,
+    live_subs: &SubstitutionsResponse,
+    teachers_map: &BTreeMap<String, HashMap<String, Vec<TeacherBaseLesson>>>,
+) -> SubstitutionsResponse {
+    if live_subs.absences.is_empty() || day_name == "Воскресенье" {
+        return live_subs.clone();
+    }
+
+    let mut combined = live_subs.substitutions.clone();
+
+    for absence in &live_subs.absences {
+        if absence.date_from.as_str() > date_str || absence.date_to.as_str() < date_str {
+            continue;
+        }
+        let absent_key = normalize_text_key(&absence.absent_teacher);
+        if absent_key.is_empty() {
+            continue;
+        }
+
+        let Some((_, day_map)) = teachers_map
+            .iter()
+            .find(|(k, _)| normalize_text_key(k) == absent_key)
+        else {
+            continue;
+        };
+        let Some(day_lessons) = day_map.get(day_name) else {
+            continue;
+        };
+
+        for slot in day_lessons {
+            if !absence.covers_slot(date_str, slot.num) {
+                continue;
+            }
+            let already_handled = combined.iter().any(|r| {
+                r.date == date_str
+                    && r.lesson == slot.num
+                    && normalize_text_key(&r.absent_teacher) == absent_key
+            });
+            if already_handled {
+                continue;
+            }
+
+            let class_names: Vec<String> = slot
+                .class_name
+                .split(['/', ',', ';'])
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(ToString::to_string)
+                .collect();
+            if class_names.is_empty() {
+                continue;
+            }
+
+            let reason = match non_empty(&absence.absence_reason) {
+                Some(r) => format!("Требуется замена · {}", r),
+                None => "Требуется замена".to_string(),
+            };
+
+            combined.push(Substitution {
+                date: date_str.to_string(),
+                day: day_name.to_string(),
+                lesson: slot.num,
+                class_names,
+                room: slot.room.clone(),
+                absent_teacher: absence.absent_teacher.clone(),
+                replacement_type: "unresolved".to_string(),
+                reason,
+                ..Default::default()
+            });
+        }
+    }
+
+    SubstitutionsResponse {
+        substitutions: combined,
+        absences: live_subs.absences.clone(),
+    }
 }
 
 /// Merges static base lessons with substitutions, room reservations, class releases, and bell times.
@@ -226,20 +308,36 @@ pub fn merge_schedule(
         match sub.replacement_type.as_str() {
             "late" => {
                 let arrival = sub.arrival_lesson.unwrap_or(sub.lesson.saturating_add(1));
+                let is_partial = sub.partial_arrival == Some(true);
                 item.replaced = true;
-                if arrival > target_num {
+                if !is_partial && arrival > target_num {
                     item.cancelled = true;
                 }
                 let note = non_empty(&sub.reason)
                     .or_else(|| non_empty(&sub.replacement_teacher))
-                    .unwrap_or_else(|| format!("Приходят к {}-му уроку", arrival));
+                    .unwrap_or_else(|| {
+                        if is_partial {
+                            format!(
+                                "Группа {} приходит к {}-му уроку",
+                                sub.absent_teacher.trim(),
+                                arrival
+                            )
+                        } else {
+                            format!("Приходят к {}-му уроку", arrival)
+                        }
+                    });
                 item.note = Some(note);
             }
             "window" => {
                 item.replaced = true;
-                item.subject = "Окно".to_string();
-                item.room.clear();
-                item.note = non_empty(&sub.reason);
+                if sub.partial_dismissal == Some(true) {
+                    item.note =
+                        non_empty(&sub.reason).or_else(|| Some("Подгруппа отпущена".to_string()));
+                } else {
+                    item.subject = "Окно".to_string();
+                    item.room.clear();
+                    item.note = non_empty(&sub.reason);
+                }
             }
             "home" => {
                 item.replaced = true;
@@ -248,8 +346,12 @@ pub fn merge_schedule(
             }
             "unresolved" => {
                 item.replaced = true;
-                item.note =
-                    Some(non_empty(&sub.reason).unwrap_or_else(|| "Требуется замена".to_string()));
+                let note = match non_empty(&sub.reason) {
+                    Some(r) if r.to_lowercase().contains("замен") => r,
+                    Some(r) => format!("Требуется замена · {}", r),
+                    None => "Требуется замена".to_string(),
+                };
+                item.note = Some(note);
             }
             "teacher" | "" => {
                 item.replaced = true;
@@ -848,6 +950,7 @@ mod tests {
                 replacement_teacher: "Иванов И.".to_string(),
                 ..Default::default()
             }],
+            ..Default::default()
         };
 
         let merged = merge_schedule(
@@ -925,5 +1028,118 @@ mod tests {
         assert_eq!(free.total_rooms, rooms.len());
         // Room 101 is occupied on Monday lesson 1 by 1а
         assert!(!free.by_lesson[0].free_rooms.contains(&"101".to_string()));
+    }
+
+    #[test]
+    fn expands_unresolved_absences_and_handles_partial_group_actions() {
+        let mut teachers_map: BTreeMap<String, HashMap<String, Vec<TeacherBaseLesson>>> =
+            BTreeMap::new();
+        let mut bakeeva_days = HashMap::new();
+        bakeeva_days.insert(
+            "Пятница".to_string(),
+            vec![
+                TeacherBaseLesson {
+                    num: 4,
+                    class_name: "9а".to_string(),
+                    room: "210".to_string(),
+                },
+                TeacherBaseLesson {
+                    num: 5,
+                    class_name: "9а".to_string(),
+                    room: "210".to_string(),
+                },
+            ],
+        );
+        teachers_map.insert("Бакеева Т.".to_string(), bakeeva_days);
+
+        let subs = SubstitutionsResponse {
+            substitutions: vec![
+                // Lesson 5 already has an explicit partial-dismissal window substitution
+                Substitution {
+                    date: "2026-12-11".to_string(),
+                    lesson: 5,
+                    class_names: vec!["9а".to_string()],
+                    absent_teacher: "Бакеева Т.".to_string(),
+                    replacement_type: "window".to_string(),
+                    partial_dismissal: Some(true),
+                    reason: "Подгруппа отпущена".to_string(),
+                    ..Default::default()
+                },
+                // Lesson 1 has partial arrival (one subgroup comes later, other studies)
+                Substitution {
+                    date: "2026-12-11".to_string(),
+                    lesson: 1,
+                    class_names: vec!["9а".to_string()],
+                    absent_teacher: "Иванов И.".to_string(),
+                    replacement_type: "late".to_string(),
+                    partial_arrival: Some(true),
+                    arrival_lesson: Some(2),
+                    ..Default::default()
+                },
+            ],
+            absences: vec![crate::models::TeacherAbsence {
+                id: "abs-1".to_string(),
+                absent_teacher: "Бакеева Т.".to_string(),
+                date_from: "2026-12-11".to_string(),
+                date_to: "2026-12-11".to_string(),
+                absence_reason: "Пробный ЕГЭ".to_string(),
+                lesson_slots: Some(vec![
+                    crate::models::AbsenceLessonSlot {
+                        date: "2026-12-11".to_string(),
+                        lesson: 4,
+                    },
+                    crate::models::AbsenceLessonSlot {
+                        date: "2026-12-11".to_string(),
+                        lesson: 5,
+                    },
+                ]),
+            }],
+        };
+
+        let expanded =
+            expand_substitutions_with_absences("2026-12-11", "Пятница", &subs, &teachers_map);
+        let base = vec![
+            BaseLesson {
+                num: 1,
+                subject: "Англ.язык".to_string(),
+                room: "218".to_string(),
+            },
+            BaseLesson {
+                num: 4,
+                subject: "Химия".to_string(),
+                room: "210".to_string(),
+            },
+            BaseLesson {
+                num: 5,
+                subject: "Биология".to_string(),
+                room: "210".to_string(),
+            },
+        ];
+
+        let merged = merge_schedule(
+            "9а",
+            "2026-12-11",
+            "Пятница",
+            base,
+            LiveScheduleData {
+                substitutions: &expanded,
+                releases: &ClassReleasesResponse::default(),
+                bells: &BellScheduleResponse::default(),
+                reservations: &RoomReservationsResponse::default(),
+            },
+        );
+
+        let l1 = merged.lessons.iter().find(|l| l.num == 1).unwrap();
+        assert!(l1.replaced);
+        assert!(!l1.cancelled);
+
+        let l4 = merged.lessons.iter().find(|l| l.num == 4).unwrap();
+        assert!(l4.replaced);
+        assert_eq!(l4.note.as_deref(), Some("Требуется замена · Пробный ЕГЭ"));
+
+        let l5 = merged.lessons.iter().find(|l| l.num == 5).unwrap();
+        assert!(l5.replaced);
+        assert_eq!(l5.subject, "Биология"); // partial_dismissal does not wipe subject to "Окно"
+        assert_eq!(l5.note.as_deref(), Some("Подгруппа отпущена"));
     }
 }
