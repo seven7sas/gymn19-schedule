@@ -8,6 +8,15 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
 
+data class LessonGroupItem(
+    val subject: String,
+    val teacher: String = "",
+    val room: String = "",
+    val replaced: Boolean = false,
+    val cancelled: Boolean = false,
+    val status: String? = null
+)
+
 data class LessonItem(
     val num: Int,
     val subject: String,
@@ -15,7 +24,9 @@ data class LessonItem(
     val time: String,
     val replaced: Boolean,
     val cancelled: Boolean = false,
-    val note: String? = null
+    val note: String? = null,
+    val teacher: String? = null,
+    val groups: List<LessonGroupItem> = emptyList()
 )
 
 data class ScheduleResponse(
@@ -36,6 +47,21 @@ data class ScheduleResponse(
             obj.put("replaced", l.replaced)
             obj.put("cancelled", l.cancelled)
             if (l.note != null) obj.put("note", l.note) else obj.put("note", JSONObject.NULL)
+            if (!l.teacher.isNullOrBlank()) obj.put("teacher", l.teacher)
+            if (l.groups.isNotEmpty()) {
+                val groupsArr = JSONArray()
+                for (g in l.groups) {
+                    groupsArr.put(JSONObject().apply {
+                        put("subject", g.subject)
+                        put("teacher", g.teacher)
+                        put("room", g.room)
+                        put("replaced", g.replaced)
+                        put("cancelled", g.cancelled)
+                        if (!g.status.isNullOrBlank()) put("status", g.status)
+                    })
+                }
+                obj.put("groups", groupsArr)
+            }
             arr.put(obj)
         }
         return JSONObject().apply {
@@ -62,6 +88,26 @@ data class ScheduleResponse(
                     val item = arr.optJSONObject(i) ?: continue
                     val noteVal = if (item.isNull("note")) null
                     else item.optString("note", "").takeIf { it.isNotBlank() }
+                    val teacherVal = if (item.isNull("teacher")) null
+                    else item.optString("teacher", "").takeIf { it.isNotBlank() }
+                    val groupsArr = item.optJSONArray("groups")
+                    val groupsList = if (groupsArr == null) emptyList() else buildList(groupsArr.length()) {
+                        for (j in 0 until groupsArr.length()) {
+                            val gObj = groupsArr.optJSONObject(j) ?: continue
+                            val statusVal = if (gObj.isNull("status")) null
+                            else gObj.optString("status", "").takeIf { it.isNotBlank() }
+                            add(
+                                LessonGroupItem(
+                                    subject = gObj.optString("subject", ""),
+                                    teacher = gObj.optString("teacher", ""),
+                                    room = gObj.optString("room", ""),
+                                    replaced = gObj.optBoolean("replaced", false),
+                                    cancelled = gObj.optBoolean("cancelled", false),
+                                    status = statusVal
+                                )
+                            )
+                        }
+                    }
                     add(
                         LessonItem(
                             num = item.optInt("num", 0),
@@ -70,7 +116,9 @@ data class ScheduleResponse(
                             time = item.optString("time", ""),
                             replaced = item.optBoolean("replaced", false),
                             cancelled = item.optBoolean("cancelled", false),
-                            note = noteVal
+                            note = noteVal,
+                            teacher = teacherVal,
+                            groups = groupsList
                         )
                     )
                 }

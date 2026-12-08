@@ -19,8 +19,8 @@ use crate::fcm::{
     send_schedule_changed_pushes, upsert_live_state,
 };
 use crate::merge::{
-    LiveScheduleData, compute_free_rooms, expand_substitutions_with_absences, merge_schedule,
-    merge_teacher_schedule, moscow_today, russian_day_name,
+    LiveScheduleData, compute_free_rooms, expand_substitutions_with_absences,
+    merge_schedule_with_teachers, merge_teacher_schedule, moscow_today, russian_day_name,
 };
 use crate::models::{
     BadgeResponse, BellScheduleResponse, ClassReleasesResponse, ErrorResponse, LiveSnapshotPayload,
@@ -563,22 +563,23 @@ async fn handle_schedule(req: Request, ctx: RouteContext<()>) -> Result<Response
         }
     };
 
-    let expanded_subs = if !substitutions.absences.is_empty() && day_name != "Воскресенье"
-    {
-        match load_teachers_dataset(&cache).await {
-            Ok(teachers_map) => expand_substitutions_with_absences(
-                &date_str,
-                day_name,
-                &substitutions,
-                &teachers_map,
-            ),
-            Err(_) => substitutions,
+    let teachers_opt = if day_name != "Воскресенье" {
+        load_teachers_dataset(&cache).await.ok()
+    } else {
+        None
+    };
+
+    let expanded_subs = if !substitutions.absences.is_empty() {
+        if let Some(ref teachers_map) = teachers_opt {
+            expand_substitutions_with_absences(&date_str, day_name, &substitutions, teachers_map)
+        } else {
+            substitutions
         }
     } else {
         substitutions
     };
 
-    let schedule = merge_schedule(
+    let schedule = merge_schedule_with_teachers(
         &canonical_name,
         &date_str,
         day_name,
@@ -589,6 +590,7 @@ async fn handle_schedule(req: Request, ctx: RouteContext<()>) -> Result<Response
             bells: &bells,
             reservations: &reservations,
         },
+        teachers_opt.as_ref(),
     );
 
     let body = match serde_json::to_string(&schedule) {

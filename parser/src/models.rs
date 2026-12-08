@@ -13,6 +13,20 @@ pub struct ScheduleResponse {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
+pub struct LessonGroupItem {
+    pub subject: String,
+    pub teacher: String,
+    pub room: String,
+    #[serde(default)]
+    pub replaced: bool,
+    #[serde(default)]
+    pub cancelled: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub status: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "camelCase")]
 pub struct LessonItem {
     pub num: u8,
     pub subject: String,
@@ -22,6 +36,10 @@ pub struct LessonItem {
     #[serde(default)]
     pub cancelled: bool,
     pub note: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub teacher: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub groups: Vec<LessonGroupItem>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -134,9 +152,22 @@ pub struct SubstitutionsResponse {
 pub struct GroupMove {
     pub subject: String,
     pub teacher: String,
+    pub source_teacher: String,
     pub from_lesson: Option<u8>,
+    pub from_room: String,
     pub room: String,
     pub class_names: Vec<String>,
+}
+
+impl GroupMove {
+    pub fn effective_source_teacher(&self) -> &str {
+        let st = self.source_teacher.trim();
+        if st.is_empty() {
+            self.teacher.trim()
+        } else {
+            st
+        }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq, Eq)]
@@ -151,6 +182,7 @@ pub struct Substitution {
     pub subject: String,
     pub room: String,
     pub absent_teacher: String,
+    pub replacement: String,
     pub replacement_teacher: String,
     pub replacement_type: String,
     pub replacement_subject: String,
@@ -158,6 +190,9 @@ pub struct Substitution {
     pub arrival_lesson: Option<u8>,
     pub partial_arrival: Option<bool>,
     pub partial_dismissal: Option<bool>,
+    pub merge_whole_class: Option<bool>,
+    pub reservation_id: String,
+    pub source: String,
     pub group_moves: Vec<GroupMove>,
 }
 
@@ -166,6 +201,12 @@ impl Substitution {
         self.replacement_lesson
             .filter(|&n| n > 0)
             .unwrap_or(self.lesson)
+    }
+
+    pub fn is_group_move(&self) -> bool {
+        self.replacement == "__group_move__"
+            || self.replacement_type == "group-move"
+            || !self.group_moves.is_empty()
     }
 
     pub fn matches_class(&self, target_key: &str, normalize: fn(&str) -> String) -> bool {
@@ -214,6 +255,8 @@ pub struct RoomReservation {
     pub title: String,
     pub purpose: String,
     pub room: String,
+    pub event_class: String,
+    pub responsible_teacher: String,
     pub moves: Vec<RoomMove>,
 }
 
@@ -222,6 +265,7 @@ pub struct RoomReservation {
 pub struct RoomMove {
     pub lesson: Option<u8>,
     pub class_names: Option<Vec<String>>,
+    pub teachers: Option<Vec<String>>,
     pub from_room: Option<String>,
     pub to_room: Option<String>,
     pub action: Option<serde_json::Value>,

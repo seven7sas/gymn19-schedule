@@ -1,5 +1,5 @@
 // GYMN19_CORE
-const SCRIPT_VERSION = "1.0.6";
+const SCRIPT_VERSION = "1.0.7";
 const CORE_RAW_URL = "https://raw.githubusercontent.com/seven7sas/gymn19-schedule/master/ios/gymn19-core.js";
 // ================= БАЗОВЫЕ КОНСТАНТЫ =================
 const API_BASE = "https://gymn19-schedule-parser.gymn19.workers.dev";
@@ -227,7 +227,16 @@ function normalizeResponse(raw, fallbackClass, dateInfo) {
       room: String(l.room || "").trim(),
       replaced: Boolean(l.replaced),
       cancelled: Boolean(l.cancelled),
-      note: l.note ? String(l.note).trim() : ""
+      note: l.note ? String(l.note).trim() : "",
+      teacher: l.teacher ? String(l.teacher).trim() : "",
+      groups: Array.isArray(l.groups) ? l.groups.map(g => ({
+        subject: String(g.subject || "").trim(),
+        teacher: String(g.teacher || "").trim(),
+        room: String(g.room || "").trim(),
+        replaced: Boolean(g.replaced),
+        cancelled: Boolean(g.cancelled),
+        status: g.status ? String(g.status).trim() : ""
+      })) : []
     };
   });
 
@@ -776,7 +785,8 @@ async function showAppUI(targetClass, cfg, initialTarget) {
   .short-pill { background: var(--sub-bg); color: var(--sub-fg); font-size: 11px; font-weight: 600; padding: 3px 8px; border-radius: 7px; }
   .banner { background: var(--sub-bg); color: var(--sub-fg); padding: 10px 12px; border-radius: 12px; font-size: 13px; font-weight: 600; margin-bottom: 10px; }
   .list { display: flex; flex-direction: column; gap: 9px; }
-  .card { display: flex; align-items: center; gap: 12px; background: var(--card); padding: 12px 14px; border-radius: 16px; }
+  .card { display: flex; flex-direction: column; gap: 8px; background: var(--card); padding: 12px 14px; border-radius: 16px; }
+  .card-top { display: flex; align-items: center; gap: 12px; width: 100%; }
   .card.now { background: var(--active-bg); }
   .card.sub { background: var(--sub-bg); }
   .num {
@@ -791,7 +801,8 @@ async function showAppUI(targetClass, cfg, initialTarget) {
   .subj { font-size: 15px; font-weight: 600; line-height: 1.25; }
   .card.now .subj { color: var(--active-fg); }
   .card.cancelled .subj { text-decoration: line-through; color: var(--cancelled); }
-  .time { font-size: 12.5px; color: var(--muted); margin-top: 3px; font-variant-numeric: tabular-nums; }
+  .teacher-line { font-size: 12.5px; color: var(--muted); margin-top: 2px; }
+  .time { font-size: 12.5px; color: var(--muted); margin-top: 2px; font-variant-numeric: tabular-nums; }
   .note { font-size: 12px; color: var(--sub-fg); margin-top: 4px; font-weight: 500; }
   .room-pill {
     background: var(--pill); color: var(--text); font-size: 12.5px; font-weight: 600;
@@ -799,6 +810,22 @@ async function showAppUI(targetClass, cfg, initialTarget) {
   }
   .card.sub .room-pill { color: var(--sub-fg); }
   .cancel-pill { background: var(--sub-bg); color: var(--sub-fg); border: 1px solid var(--sub-fg); }
+  .groups { display: flex; flex-direction: column; gap: 5px; width: 100%; }
+  .grp-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    background: var(--bg); padding: 7px 10px; border-radius: 10px;
+  }
+  .card.now .grp-row, .card.sub .grp-row { background: rgba(128, 128, 128, 0.12); }
+  .grp-info { flex: 1; min-width: 0; }
+  .grp-primary { font-size: 13px; font-weight: 600; line-height: 1.25; }
+  .grp-secondary { font-size: 12px; color: var(--muted); margin-top: 1px; }
+  .grp-row.cancelled .grp-primary, .grp-row.cancelled .grp-secondary { text-decoration: line-through; color: var(--cancelled); }
+  .grp-status { font-size: 11.5px; color: var(--sub-fg); font-weight: 600; margin-top: 2px; }
+  .grp-room {
+    background: var(--pill); color: var(--text); font-size: 12px; font-weight: 600;
+    padding: 4px 9px; border-radius: 8px; max-width: 118px; text-align: center; line-height: 1.2; flex-shrink: 0;
+  }
+  .grp-room.replaced { color: var(--sub-fg); }
   .empty { text-align: center; padding: 28px 12px; color: var(--muted); font-size: 14px; }
   .empty.error { color: var(--sub-fg); }
 
@@ -1098,7 +1125,18 @@ async function showAppUI(targetClass, cfg, initialTarget) {
           room: String(l.room || '').trim(),
           replaced: Boolean(l.replaced),
           cancelled: Boolean(l.cancelled),
-          note: l.note ? String(l.note).trim() : ''
+          note: l.note ? String(l.note).trim() : '',
+          teacher: l.teacher ? String(l.teacher).trim() : '',
+          groups: Array.isArray(l.groups) ? l.groups.map(function(g) {
+            return {
+              subject: String(g.subject || '').trim(),
+              teacher: String(g.teacher || '').trim(),
+              room: String(g.room || '').trim(),
+              replaced: Boolean(g.replaced),
+              cancelled: Boolean(g.cancelled),
+              status: g.status ? String(g.status).trim() : ''
+            };
+          }) : []
         };
       });
       var isShortDay = lessons.some(function(l) {
@@ -1214,13 +1252,59 @@ async function showAppUI(targetClass, cfg, initialTarget) {
       var cards = data.lessons.map(function(l) {
         var isNow = isToday && !l.cancelled && l.startMins > 0 && now >= l.startMins && now < l.endMins;
         var cls = 'card' + (isNow ? ' now' : '') + (l.replaced || l.cancelled ? ' sub' : '') + (l.cancelled ? ' cancelled' : '');
-        var roomHtml = l.cancelled
-          ? '<div class="room-pill cancel-pill">Отмена</div>'
-          : (l.room ? '<div class="room-pill">' + esc(l.room) + '</div>' : '');
-        var noteHtml = l.note ? '<div class="note">' + esc(l.note) + '</div>' : '';
-        return '<div class="' + cls + '"><div class="num">' + l.num + '</div>'
-          + '<div class="info"><div class="subj">' + esc(l.subject || '—') + '</div>'
-          + '<div class="time">' + esc(l.time) + '</div>' + noteHtml + '</div>' + roomHtml + '</div>';
+        var groups = Array.isArray(l.groups) ? l.groups : [];
+        var hasMultiGroups = groups.length > 1;
+
+        var distinctSubjects = [];
+        if (hasMultiGroups) {
+          groups.forEach(function(g) {
+            if (g.subject && distinctSubjects.indexOf(g.subject) < 0) distinctSubjects.push(g.subject);
+          });
+        }
+        var headerSubject = hasMultiGroups && distinctSubjects.length > 0
+          ? (distinctSubjects.length === 1 ? distinctSubjects[0] : distinctSubjects.join(' / '))
+          : (l.subject || '—');
+
+        var teacherHtml = (!hasMultiGroups && l.teacher)
+          ? '<div class="teacher-line">' + esc(l.teacher) + '</div>'
+          : '';
+
+        var roomHtml = '';
+        if (!hasMultiGroups) {
+          roomHtml = l.cancelled
+            ? '<div class="room-pill cancel-pill">Отмена</div>'
+            : (l.room ? '<div class="room-pill">' + esc(l.room) + '</div>' : '');
+        }
+
+        var groupCarriesStatus = hasMultiGroups && groups.some(function(g) { return Boolean(g.status); });
+        var noteHtml = (l.note && !groupCarriesStatus) ? '<div class="note">' + esc(l.note) + '</div>' : '';
+
+        var groupsHtml = '';
+        if (hasMultiGroups) {
+          var showSubjectPerRow = distinctSubjects.length > 1;
+          var rows = groups.map(function(g, idx) {
+            var primary = (showSubjectPerRow && g.subject && g.teacher)
+              ? g.subject
+              : (g.teacher || g.subject || ('Подгруппа ' + (idx + 1)));
+            var secondaryHtml = (showSubjectPerRow && g.subject && g.teacher)
+              ? '<div class="grp-secondary">' + esc(g.teacher) + '</div>'
+              : '';
+            var stText = g.status || (g.cancelled ? 'Отмена' : '');
+            var statusHtml = stText ? '<div class="grp-status">' + esc(stText) + '</div>' : '';
+            var gRoomHtml = (!g.cancelled && g.room)
+              ? '<div class="grp-room' + (g.replaced ? ' replaced' : '') + '">' + esc(g.room) + '</div>'
+              : '';
+            return '<div class="grp-row' + (g.cancelled ? ' cancelled' : '') + '">'
+              + '<div class="grp-info"><div class="grp-primary">' + esc(primary) + '</div>'
+              + secondaryHtml + statusHtml + '</div>' + gRoomHtml + '</div>';
+          }).join('');
+          groupsHtml = '<div class="groups">' + rows + '</div>';
+        }
+
+        return '<div class="' + cls + '"><div class="card-top"><div class="num">' + l.num + '</div>'
+          + '<div class="info"><div class="subj">' + esc(headerSubject) + '</div>' + teacherHtml
+          + '<div class="time">' + esc(l.time) + '</div>' + noteHtml + '</div>' + roomHtml + '</div>'
+          + groupsHtml + '</div>';
       }).join('');
 
       box.innerHTML = head + banner + '<div class="list">' + cards + '</div>';

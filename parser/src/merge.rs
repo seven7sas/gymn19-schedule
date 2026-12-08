@@ -4,8 +4,9 @@ use chrono::{DateTime, Datelike, Duration, NaiveDate, Weekday};
 
 use crate::models::{
     BaseLesson, BellScheduleResponse, ClassReleasesResponse, FreeRoomsByLesson, FreeRoomsResponse,
-    LessonItem, RoomReservationsResponse, RoomSlot, ScheduleResponse, Substitution,
-    SubstitutionsResponse, TeacherBaseLesson, TeacherLessonItem, TeacherScheduleResponse,
+    LessonGroupItem, LessonItem, RoomReservationsResponse, RoomSlot, ScheduleResponse,
+    Substitution, SubstitutionsResponse, TeacherBaseLesson, TeacherLessonItem,
+    TeacherScheduleResponse,
 };
 use crate::parser::{normalize_class_key, normalize_text_key};
 
@@ -179,6 +180,289 @@ pub fn merge_schedule(
     base_lessons: Vec<BaseLesson>,
     live: LiveScheduleData<'_>,
 ) -> ScheduleResponse {
+    merge_schedule_with_teachers(class_name, date_str, day_name, base_lessons, live, None)
+}
+
+fn subject_code(value: &str) -> String {
+    value
+        .to_lowercase()
+        .replace('ё', "е")
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .collect()
+}
+
+fn is_placeholder_value(value: &str) -> bool {
+    let lower = value.trim().to_lowercase();
+    matches!(lower.as_str(), "" | "-" | "—" | "–" | "нет")
+}
+
+fn clean_meaningful(value: &str) -> Option<String> {
+    if is_placeholder_value(value) {
+        None
+    } else {
+        Some(value.trim().to_string())
+    }
+}
+
+fn conceptual_subjects(raw_subject: &str) -> Vec<String> {
+    let parts: Vec<&str> = raw_subject
+        .split('/')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < parts.len() {
+        let cur = parts[i];
+        let next = parts.get(i + 1).copied().unwrap_or("");
+        let cur_code = subject_code(cur);
+        let next_code = subject_code(next);
+        if cur_code.contains("родняз")
+            && (next_code.contains("гося") || next_code.contains("государственныйязык"))
+        {
+            out.push(format!("{} / {}", cur, next));
+            i += 2;
+        } else {
+            out.push(cur.to_string());
+            i += 1;
+        }
+    }
+    out
+}
+
+fn late_arrival_label(arrival: u8) -> String {
+    let form = match arrival {
+        2 => Some("ко второму"),
+        3 => Some("к третьему"),
+        4 => Some("к четвёртому"),
+        5 => Some("к пятому"),
+        6 => Some("к шестому"),
+        7 => Some("к седьмому"),
+        8 => Some("к восьмому"),
+        9 => Some("к девятому"),
+        10 => Some("к десятому"),
+        11 => Some("к одиннадцатому"),
+        12 => Some("к двенадцатому"),
+        13 => Some("к тринадцатому"),
+        14 => Some("к четырнадцатому"),
+        _ => None,
+    };
+    match form {
+        Some(f) => format!("Приходят {} уроку", f),
+        None => format!("Приходят к {}-му уроку", arrival),
+    }
+}
+
+fn push_unique_str(list: &mut Vec<String>, val: &str) {
+    let trimmed = val.trim();
+    if !trimmed.is_empty() && !list.iter().any(|existing| existing == trimmed) {
+        list.push(trimmed.to_string());
+    }
+}
+
+fn append_lesson_note(existing: &mut Option<String>, addition: &str) {
+    let trimmed = addition.trim();
+    if trimmed.is_empty() {
+        return;
+    }
+    match existing {
+        None => *existing = Some(trimmed.to_string()),
+        Some(cur) => {
+            if !cur.split(" · ").any(|p| p.trim() == trimmed) {
+                cur.push_str(" · ");
+                cur.push_str(trimmed);
+            }
+        }
+    }
+}
+
+fn build_initial_groups(
+    lesson_num: u8,
+    base_subject: &str,
+    base_room: &str,
+    day_name: &str,
+    target_class_key: &str,
+    teachers_map: Option<&BTreeMap<String, HashMap<String, Vec<TeacherBaseLesson>>>>,
+) -> Vec<LessonGroupItem> {
+    let subjects = conceptual_subjects(base_subject);
+    let rooms: Vec<String> = base_room
+        .split('/')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToString::to_string)
+        .collect();
+
+    if let Some(tmap) = teachers_map {
+        let mut raw_assignments: Vec<(String, String)> = Vec::new();
+        for (teacher, day_lessons_map) in tmap {
+            let Some(slots) = day_lessons_map.get(day_name) else {
+                continue;
+            };
+            for slot in slots {
+                if slot.num != lesson_num {
+                    continue;
+                }
+                let matches_class = slot
+                    .class_name
+                    .split(['/', ',', ';'])
+                    .any(|c| normalize_class_key(c) == target_class_key);
+                if matches_class {
+                    if let Some(existing) = raw_assignments.iter_mut().find(|(t, _)| t == teacher) {
+                        if existing.1.is_empty() && !slot.room.trim().is_empty() {
+                            existing.1 = slot.room.trim().to_string();
+                        }
+                    } else {
+                        raw_assignments.push((teacher.clone(), slot.room.trim().to_string()));
+                    }
+                }
+            }
+        }
+
+        if !raw_assignments.is_empty() {
+            if rooms.len() > 1 {
+                raw_assignments.sort_by_key(|(_, t_room)| {
+                    let code = subject_code(t_room);
+                    if code.is_empty() {
+                        usize::MAX
+                    } else {
+                        rooms
+                            .iter()
+                            .position(|r| subject_code(r) == code)
+                            .unwrap_or(usize::MAX)
+                    }
+                });
+            }
+            let mut groups = Vec::with_capacity(raw_assignments.len());
+            for (idx, (teacher, t_room)) in raw_assignments.into_iter().enumerate() {
+                let t_room_code = subject_code(&t_room);
+                let matched_subject = if subjects.len() == rooms.len() && !t_room_code.is_empty() {
+                    subjects
+                        .iter()
+                        .zip(rooms.iter())
+                        .find(|(_, r)| subject_code(r) == t_room_code)
+                        .map(|(s, _)| s.clone())
+                } else {
+                    None
+                };
+
+                let subject = matched_subject
+                    .or_else(|| {
+                        if subjects.len() == 1 {
+                            Some(subjects[0].clone())
+                        } else {
+                            subjects.get(idx).cloned()
+                        }
+                    })
+                    .unwrap_or_else(|| base_subject.trim().to_string());
+
+                let room = if !t_room.is_empty() {
+                    t_room
+                } else if rooms.len() == 1 {
+                    rooms[0].clone()
+                } else {
+                    rooms.get(idx).cloned().unwrap_or_default()
+                };
+
+                groups.push(LessonGroupItem {
+                    subject,
+                    teacher,
+                    room,
+                    replaced: false,
+                    cancelled: false,
+                    status: None,
+                });
+            }
+            return groups;
+        }
+    }
+
+    if subjects.len() > 1 && subjects.len() == rooms.len() {
+        return subjects
+            .into_iter()
+            .zip(rooms)
+            .map(|(subject, room)| LessonGroupItem {
+                subject,
+                teacher: String::new(),
+                room,
+                replaced: false,
+                cancelled: false,
+                status: None,
+            })
+            .collect();
+    }
+
+    Vec::new()
+}
+
+fn recompute_lesson_summary_from_groups(lesson: &mut LessonItem) {
+    if lesson.groups.is_empty() {
+        return;
+    }
+
+    if lesson.groups.len() == 1 {
+        let g = &lesson.groups[0];
+        let cleaned_subj = lesson.subject.trim().trim_matches('/').trim();
+        if !cleaned_subj.is_empty() && lesson.subject != "Окно" {
+            lesson.subject = cleaned_subj.to_string();
+        }
+        if !g.teacher.trim().is_empty() {
+            lesson.teacher = Some(g.teacher.trim().to_string());
+        }
+        if !g.room.trim().is_empty() && lesson.room.trim().is_empty() && !lesson.cancelled {
+            lesson.room = g.room.trim().to_string();
+        }
+        lesson.groups.clear();
+        return;
+    }
+
+    // 2+ subgroups: derive active summary for compact widget views while preserving full `groups` for app cards
+    lesson.teacher = None;
+    let active: Vec<&LessonGroupItem> = lesson.groups.iter().filter(|g| !g.cancelled).collect();
+    if !active.is_empty() {
+        let mut subjects = Vec::new();
+        let mut rooms = Vec::new();
+        for g in &active {
+            push_unique_str(&mut subjects, &g.subject);
+            push_unique_str(&mut rooms, &g.room);
+        }
+        if !subjects.is_empty() {
+            lesson.subject = subjects.join(" / ");
+        }
+        lesson.room = rooms.join(" / ");
+        lesson.cancelled = false;
+    } else {
+        let all_windows = lesson.groups.iter().all(|g| {
+            g.status
+                .as_deref()
+                .is_some_and(|st| st.to_lowercase().starts_with("окно"))
+        });
+        if all_windows {
+            lesson.subject = "Окно".to_string();
+            lesson.room.clear();
+            lesson.cancelled = false;
+        } else {
+            let mut subjects = Vec::new();
+            for g in &lesson.groups {
+                push_unique_str(&mut subjects, &g.subject);
+            }
+            if !subjects.is_empty() {
+                lesson.subject = subjects.join(" / ");
+            }
+            lesson.cancelled = true;
+        }
+    }
+}
+
+/// Enriched class schedule merge mirroring `rasp.gymn19.ru/app.js` subgroup & teacher assignment rules.
+pub fn merge_schedule_with_teachers(
+    class_name: &str,
+    date_str: &str,
+    day_name: &str,
+    base_lessons: Vec<BaseLesson>,
+    live: LiveScheduleData<'_>,
+    teachers_map: Option<&BTreeMap<String, HashMap<String, Vec<TeacherBaseLesson>>>>,
+) -> ScheduleResponse {
     let substitutions = live.substitutions;
     let releases = live.releases;
     let bells = live.bells;
@@ -187,14 +471,36 @@ pub fn merge_schedule(
 
     let mut lessons: Vec<LessonItem> = base_lessons
         .into_iter()
-        .map(|b| LessonItem {
-            num: b.num,
-            subject: b.subject,
-            room: b.room,
-            time: String::new(),
-            replaced: false,
-            cancelled: false,
-            note: None,
+        .map(|b| {
+            let groups = build_initial_groups(
+                b.num,
+                &b.subject,
+                &b.room,
+                day_name,
+                &target_key,
+                teachers_map,
+            );
+            let mut room = b.room;
+            if groups.len() > 1 {
+                let mut all_rooms = Vec::new();
+                for g in &groups {
+                    push_unique_str(&mut all_rooms, &g.room);
+                }
+                if all_rooms.len() > room.split('/').filter(|s| !s.trim().is_empty()).count() {
+                    room = all_rooms.join(" / ");
+                }
+            }
+            LessonItem {
+                num: b.num,
+                subject: b.subject,
+                room,
+                time: String::new(),
+                replaced: false,
+                cancelled: false,
+                note: None,
+                teacher: None,
+                groups,
+            }
         })
         .collect();
 
@@ -216,6 +522,11 @@ pub fn merge_schedule(
             .unwrap_or_else(|| "Освобождение класса".to_string());
 
         for lesson in &mut lessons {
+            for g in &mut lesson.groups {
+                g.cancelled = true;
+                g.replaced = true;
+            }
+            recompute_lesson_summary_from_groups(lesson);
             lesson.cancelled = true;
             lesson.replaced = true;
             lesson.note = Some(reason_text.clone());
@@ -237,7 +548,7 @@ pub fn merge_schedule(
         .filter(|s| s.date == date_str && s.matches_class(&target_key, normalize_class_key))
         .collect();
 
-    // Handle lesson number swaps / moves (effective_lesson != lesson)
+    // 1. Handle lesson number swaps / moves (effective_lesson != lesson)
     for sub in &matching_subs {
         let eff = sub.effective_lesson();
         if eff != sub.lesson && eff > 0 {
@@ -247,16 +558,20 @@ pub fn merge_schedule(
                 (Some(si), Some(di)) => {
                     let src_subj = lessons[si].subject.clone();
                     let src_room = lessons[si].room.clone();
+                    let src_groups = lessons[si].groups.clone();
                     lessons[si].subject = lessons[di].subject.clone();
                     lessons[si].room = lessons[di].room.clone();
+                    lessons[si].groups = lessons[di].groups.clone();
                     lessons[di].subject = src_subj;
                     lessons[di].room = src_room;
+                    lessons[di].groups = src_groups;
                     lessons[si].replaced = true;
                     lessons[di].replaced = true;
                 }
                 (Some(si), None) => {
                     let src_subj = std::mem::take(&mut lessons[si].subject);
                     let src_room = std::mem::take(&mut lessons[si].room);
+                    let src_groups = std::mem::take(&mut lessons[si].groups);
                     lessons[si].replaced = false;
                     lessons.push(LessonItem {
                         num: eff,
@@ -266,6 +581,8 @@ pub fn merge_schedule(
                         replaced: true,
                         cancelled: false,
                         note: None,
+                        teacher: None,
+                        groups: src_groups,
                     });
                 }
                 _ => {}
@@ -273,105 +590,347 @@ pub fn merge_schedule(
         }
     }
 
+    // 2. Handle group-move (moving subgroup lessons from `from_lesson` to `sub.lesson`)
     for sub in &matching_subs {
+        if !sub.is_group_move() {
+            continue;
+        }
+        let target_num = sub.effective_lesson();
+        if target_num == 0 {
+            continue;
+        }
+
+        // Remove moved subgroups from their source `from_lesson` slots
+        for mv in &sub.group_moves {
+            let Some(from_num) = mv.from_lesson else {
+                continue;
+            };
+            let src_teacher_key = normalize_text_key(mv.effective_source_teacher());
+            if let Some(src_lesson) = lessons.iter_mut().find(|l| l.num == from_num) {
+                if !src_lesson.groups.is_empty() && !src_teacher_key.is_empty() {
+                    let mut removed_any = false;
+                    for g in &mut src_lesson.groups {
+                        if normalize_text_key(&g.teacher) == src_teacher_key {
+                            g.cancelled = true;
+                            g.replaced = true;
+                            g.status = Some(format!("Перенесено на {}-й ур.", target_num));
+                            removed_any = true;
+                        }
+                    }
+                    if removed_any {
+                        src_lesson.replaced = true;
+                        append_lesson_note(
+                            &mut src_lesson.note,
+                            &format!("Подгруппа перенесена на {}-й урок", target_num),
+                        );
+                    }
+                } else if src_lesson.groups.is_empty() {
+                    src_lesson.cancelled = true;
+                    src_lesson.replaced = true;
+                    append_lesson_note(
+                        &mut src_lesson.note,
+                        &format!("Перенесено на {}-й урок", target_num),
+                    );
+                }
+            }
+        }
+
+        let item = find_or_insert_lesson(&mut lessons, target_num);
+        let moved_groups: Vec<LessonGroupItem> = sub
+            .group_moves
+            .iter()
+            .filter(|m| !m.subject.trim().is_empty() || !m.room.trim().is_empty())
+            .map(|m| LessonGroupItem {
+                subject: m.subject.trim().to_string(),
+                teacher: m.teacher.trim().to_string(),
+                room: m.room.trim().to_string(),
+                replaced: true,
+                cancelled: false,
+                status: m.from_lesson.map(|fl| format!("С {}-го урока", fl)),
+            })
+            .collect();
+
+        if !moved_groups.is_empty() {
+            let mut subjects = Vec::new();
+            let mut rooms = Vec::new();
+            for g in &moved_groups {
+                push_unique_str(&mut subjects, &g.subject);
+                push_unique_str(&mut rooms, &g.room);
+            }
+            item.subject = subjects.join(" / ");
+            item.room = rooms.join(" / ");
+            item.groups = moved_groups;
+        }
+        item.replaced = true;
+        append_lesson_note(&mut item.note, "Уроки подгрупп перенесены");
+    }
+
+    // 3. Handle regular and subgroup substitutions
+    for sub in &matching_subs {
+        if sub.is_group_move() {
+            continue;
+        }
         let target_num = sub.effective_lesson();
         if target_num == 0 {
             continue;
         }
 
         let item = find_or_insert_lesson(&mut lessons, target_num);
+        let absent_key = normalize_text_key(&sub.absent_teacher);
+        let has_multi_groups = item.groups.len() > 1;
+        let whole_class_forced = sub.merge_whole_class == Some(true);
 
-        if sub.replacement_type == "group-move" || !sub.group_moves.is_empty() {
-            let subjects: Vec<&str> = sub
-                .group_moves
-                .iter()
-                .map(|m| m.subject.trim())
-                .filter(|s| !s.is_empty())
-                .collect();
-            let rooms: Vec<&str> = sub
-                .group_moves
-                .iter()
-                .map(|m| m.room.trim())
-                .filter(|s| !s.is_empty())
-                .collect();
-            if !subjects.is_empty() {
-                item.subject = subjects.join(" / ");
-            }
-            if !rooms.is_empty() {
-                item.room = rooms.join(" / ");
-            }
-            item.replaced = true;
-            item.note = Some("Уроки подгрупп перенесены".to_string());
-            continue;
-        }
+        // Normalize custom-teacher admin entries like replacementTeacher="уходят домой" or "окно"
+        let repl_teacher_lower = sub.replacement_teacher.trim().to_lowercase();
+        let effective_type = match sub.replacement_type.as_str() {
+            "teacher" | "" if repl_teacher_lower == "уходят домой" => "home",
+            "teacher" | "" if repl_teacher_lower == "окно" => "window",
+            other => other,
+        };
 
-        match sub.replacement_type.as_str() {
+        match effective_type {
             "late" => {
                 let arrival = sub.arrival_lesson.unwrap_or(sub.lesson.saturating_add(1));
-                let is_partial = sub.partial_arrival == Some(true);
+                let is_partial = sub.partial_arrival == Some(true)
+                    || (has_multi_groups && !whole_class_forced && !absent_key.is_empty());
                 item.replaced = true;
-                if !is_partial && arrival > target_num {
-                    item.cancelled = true;
-                }
-                let note = non_empty(&sub.reason)
-                    .or_else(|| non_empty(&sub.replacement_teacher))
-                    .unwrap_or_else(|| {
-                        if is_partial {
-                            format!(
-                                "Группа {} приходит к {}-му уроку",
-                                sub.absent_teacher.trim(),
-                                arrival
-                            )
-                        } else {
-                            format!("Приходят к {}-му уроку", arrival)
-                        }
+
+                if is_partial
+                    && has_multi_groups
+                    && let Some(g) = item
+                        .groups
+                        .iter_mut()
+                        .find(|g| normalize_text_key(&g.teacher) == absent_key)
+                {
+                    g.cancelled = arrival > target_num;
+                    g.replaced = true;
+                    g.status = Some(late_arrival_label(arrival));
+                    let note = non_empty(&sub.reason).unwrap_or_else(|| {
+                        format!(
+                            "Группа {} — {}; остальные учатся",
+                            sub.absent_teacher.trim(),
+                            late_arrival_label(arrival).to_lowercase()
+                        )
                     });
-                item.note = Some(note);
+                    append_lesson_note(&mut item.note, &note);
+                } else {
+                    if !is_partial && arrival > target_num {
+                        item.cancelled = true;
+                        for g in &mut item.groups {
+                            g.cancelled = true;
+                            g.replaced = true;
+                        }
+                    }
+                    let note = non_empty(&sub.reason)
+                        .or_else(|| clean_meaningful(&sub.replacement_teacher))
+                        .unwrap_or_else(|| {
+                            if is_partial && !sub.absent_teacher.trim().is_empty() {
+                                format!(
+                                    "Группа {} приходит к {}-му уроку",
+                                    sub.absent_teacher.trim(),
+                                    arrival
+                                )
+                            } else {
+                                late_arrival_label(arrival)
+                            }
+                        });
+                    append_lesson_note(&mut item.note, &note);
+                }
             }
             "window" => {
                 item.replaced = true;
-                if sub.partial_dismissal == Some(true) {
-                    item.note =
-                        non_empty(&sub.reason).or_else(|| Some("Подгруппа отпущена".to_string()));
+                let is_partial = sub.partial_dismissal == Some(true)
+                    || (has_multi_groups && !whole_class_forced && !absent_key.is_empty());
+
+                if is_partial
+                    && has_multi_groups
+                    && let Some(g) = item
+                        .groups
+                        .iter_mut()
+                        .find(|g| normalize_text_key(&g.teacher) == absent_key)
+                {
+                    let status_text = match non_empty(&sub.reason) {
+                        Some(r) => format!("Окно · {}", r),
+                        None => "Окно".to_string(),
+                    };
+                    g.cancelled = true;
+                    g.replaced = true;
+                    g.room.clear();
+                    g.status = Some(status_text);
+                    let note = match non_empty(&sub.reason) {
+                        Some(r) => {
+                            format!("Группа {} — окно · {}", sub.absent_teacher.trim(), r)
+                        }
+                        None => format!("Группа {} — окно", sub.absent_teacher.trim()),
+                    };
+                    append_lesson_note(&mut item.note, &note);
+                } else if sub.partial_dismissal == Some(true) {
+                    let note =
+                        non_empty(&sub.reason).unwrap_or_else(|| "Подгруппа отпущена".to_string());
+                    append_lesson_note(&mut item.note, &note);
                 } else {
                     item.subject = "Окно".to_string();
                     item.room.clear();
-                    item.note = non_empty(&sub.reason);
+                    for g in &mut item.groups {
+                        g.cancelled = true;
+                        g.replaced = true;
+                        g.room.clear();
+                        g.status = Some("Окно".to_string());
+                    }
+                    if let Some(r) = non_empty(&sub.reason) {
+                        append_lesson_note(&mut item.note, &r);
+                    }
                 }
             }
             "home" => {
                 item.replaced = true;
-                item.cancelled = true;
-                item.note = non_empty(&sub.reason).or_else(|| Some("Уходят домой".to_string()));
+                let is_subgroup_only =
+                    has_multi_groups && !whole_class_forced && !absent_key.is_empty();
+                if is_subgroup_only
+                    && let Some(g) = item
+                        .groups
+                        .iter_mut()
+                        .find(|g| normalize_text_key(&g.teacher) == absent_key)
+                {
+                    g.cancelled = true;
+                    g.replaced = true;
+                    g.room.clear();
+                    g.status = Some("Уходят домой".to_string());
+                    let note = match non_empty(&sub.reason) {
+                        Some(r) => format!(
+                            "Группа {} — уходят домой · {}",
+                            sub.absent_teacher.trim(),
+                            r
+                        ),
+                        None => format!("Группа {} — уходят домой", sub.absent_teacher.trim()),
+                    };
+                    append_lesson_note(&mut item.note, &note);
+                } else {
+                    item.cancelled = true;
+                    for g in &mut item.groups {
+                        g.cancelled = true;
+                        g.replaced = true;
+                    }
+                    let note = non_empty(&sub.reason).unwrap_or_else(|| "Уходят домой".to_string());
+                    append_lesson_note(&mut item.note, &note);
+                }
             }
             "unresolved" => {
                 item.replaced = true;
-                let note = match non_empty(&sub.reason) {
-                    Some(r) if r.to_lowercase().contains("замен") => r,
-                    Some(r) => format!("Требуется замена · {}", r),
-                    None => "Требуется замена".to_string(),
-                };
-                item.note = Some(note);
+                if has_multi_groups
+                    && !whole_class_forced
+                    && !absent_key.is_empty()
+                    && let Some(g) = item
+                        .groups
+                        .iter_mut()
+                        .find(|g| normalize_text_key(&g.teacher) == absent_key)
+                {
+                    g.replaced = true;
+                    g.status = Some("Требуется замена".to_string());
+                    let note = format!("Требуется замена для группы {}", sub.absent_teacher.trim());
+                    append_lesson_note(&mut item.note, &note);
+                } else {
+                    let note = match non_empty(&sub.reason) {
+                        Some(r) if r.to_lowercase().contains("замен") => r,
+                        Some(r) => format!("Требуется замена · {}", r),
+                        None => "Требуется замена".to_string(),
+                    };
+                    append_lesson_note(&mut item.note, &note);
+                }
             }
             "teacher" | "" => {
                 item.replaced = true;
-                if let Some(subj) = non_empty(&sub.replacement_subject) {
-                    item.subject = subj;
+                let clean_subj = clean_meaningful(&sub.replacement_subject);
+                let clean_teacher = clean_meaningful(&sub.replacement_teacher);
+                let clean_room = clean_meaningful(&sub.room);
+
+                // Check room-duty event where teacher conducts event with their own class
+                let duty_event_title = if sub.source == "room-reservation"
+                    && !absent_key.is_empty()
+                    && normalize_text_key(&sub.replacement_teacher) == absent_key
+                {
+                    reservations
+                        .reservations
+                        .iter()
+                        .find(|r| r.id == sub.reservation_id)
+                        .and_then(|r| non_empty(&r.title))
+                } else {
+                    None
+                };
+
+                if let Some(title) = duty_event_title {
+                    if let Some(subj) = clean_subj {
+                        item.subject = subj;
+                    }
+                    if let Some(room) = clean_room {
+                        item.room = room;
+                    }
+                    item.groups.clear();
+                    append_lesson_note(&mut item.note, &format!("{}: занятие с классом", title));
+                } else if has_multi_groups
+                    && !whole_class_forced
+                    && !absent_key.is_empty()
+                    && let Some(g) = item
+                        .groups
+                        .iter_mut()
+                        .find(|g| normalize_text_key(&g.teacher) == absent_key)
+                {
+                    if let Some(ref subj) = clean_subj {
+                        g.subject = subj.clone();
+                    }
+                    if let Some(ref t) = clean_teacher {
+                        g.teacher = t.clone();
+                    }
+                    if let Some(ref r) = clean_room {
+                        g.room = r.clone();
+                    }
+                    g.replaced = true;
+                    g.status = Some(format!("Вместо {}", sub.absent_teacher.trim()));
+
+                    let details = [clean_subj.as_deref(), clean_teacher.as_deref()]
+                        .into_iter()
+                        .flatten()
+                        .collect::<Vec<_>>()
+                        .join(" · ");
+                    let note = if details.is_empty() {
+                        format!("Замена ({})", sub.absent_teacher.trim())
+                    } else {
+                        format!("Замена ({}): {}", sub.absent_teacher.trim(), details)
+                    };
+                    append_lesson_note(&mut item.note, &note);
+                } else {
+                    if whole_class_forced {
+                        item.groups.clear();
+                    }
+                    if let Some(subj) = clean_subj {
+                        item.subject = subj;
+                    }
+                    if let Some(room) = clean_room {
+                        item.room = room;
+                    }
+                    if let Some(t) = clean_teacher {
+                        if item.groups.len() == 1 {
+                            item.groups[0].teacher = t.clone();
+                            item.groups[0].replaced = true;
+                        }
+                        append_lesson_note(&mut item.note, &format!("Замена: {}", t));
+                    } else if let Some(r) = non_empty(&sub.reason) {
+                        append_lesson_note(&mut item.note, &r);
+                    }
                 }
-                if let Some(room) = non_empty(&sub.room) {
-                    item.room = room;
-                }
-                item.note = non_empty(&sub.replacement_teacher)
-                    .map(|t| format!("Замена: {}", t))
-                    .or_else(|| non_empty(&sub.reason));
             }
             _ => {
                 item.replaced = true;
-                item.note = non_empty(&sub.reason).or_else(|| non_empty(&sub.replacement_teacher));
+                if let Some(note) =
+                    non_empty(&sub.reason).or_else(|| clean_meaningful(&sub.replacement_teacher))
+                {
+                    append_lesson_note(&mut item.note, &note);
+                }
             }
         }
     }
 
+    // 4. Subgroup-aware room reservation moves
     for res in reservations
         .reservations
         .iter()
@@ -392,24 +951,74 @@ pub fn merge_schedule(
                 continue;
             }
 
-            if let Some(item) = lessons.iter_mut().find(|l| l.num == lesson_num)
-                && let Some(to_room) = mv.to_room.as_deref().and_then(non_empty)
-            {
-                item.room = to_room;
-                item.replaced = true;
-                if item.note.is_none() {
-                    let note = if res.title.trim().is_empty() {
-                        "Перенос кабинета".to_string()
-                    } else {
-                        format!("Перенос кабинета ({})", res.title.trim())
-                    };
-                    item.note = Some(note);
+            let Some(to_room) = mv.to_room.as_deref().and_then(non_empty) else {
+                continue;
+            };
+            let Some(item) = lessons.iter_mut().find(|l| l.num == lesson_num) else {
+                continue;
+            };
+
+            let move_teacher_keys: Vec<String> = mv
+                .teachers
+                .as_ref()
+                .map(|ts| ts.iter().map(|t| normalize_text_key(t)).collect())
+                .unwrap_or_default();
+            let from_room_code = mv
+                .from_room
+                .as_deref()
+                .map(subject_code)
+                .unwrap_or_default();
+
+            let mut updated_group = false;
+            if !item.groups.is_empty() {
+                for g in &mut item.groups {
+                    let teacher_matches = !move_teacher_keys.is_empty()
+                        && move_teacher_keys.contains(&normalize_text_key(&g.teacher));
+                    let room_matches = move_teacher_keys.is_empty()
+                        && !from_room_code.is_empty()
+                        && subject_code(&g.room) == from_room_code;
+                    if teacher_matches || room_matches {
+                        g.room = to_room.clone();
+                        g.replaced = true;
+                        updated_group = true;
+                    }
                 }
+            }
+
+            if !updated_group {
+                if !from_room_code.is_empty() && item.room.contains('/') {
+                    let parts: Vec<String> = item
+                        .room
+                        .split('/')
+                        .map(str::trim)
+                        .filter(|s| !s.is_empty())
+                        .map(|r| {
+                            if subject_code(r) == from_room_code {
+                                to_room.clone()
+                            } else {
+                                r.to_string()
+                            }
+                        })
+                        .collect();
+                    item.room = parts.join(" / ");
+                } else {
+                    item.room = to_room;
+                }
+            }
+
+            item.replaced = true;
+            let note = if res.title.trim().is_empty() {
+                "Перенос кабинета".to_string()
+            } else {
+                format!("Перенос кабинета ({})", res.title.trim())
+            };
+            if item.note.is_none() {
+                append_lesson_note(&mut item.note, &note);
             }
         }
     }
 
-    // Partial class releases mark specific lessons as cancelled instead of deleting them
+    // 5. Partial class releases mark specific lessons as cancelled instead of deleting them
     for rel in &matching_releases {
         if let Some(ref nums) = rel.lessons {
             let reason_text = rel
@@ -419,6 +1028,10 @@ pub fn merge_schedule(
                 .unwrap_or_else(|| "Урок отменён".to_string());
             for lesson in &mut lessons {
                 if nums.contains(&lesson.num) {
+                    for g in &mut lesson.groups {
+                        g.cancelled = true;
+                        g.replaced = true;
+                    }
                     lesson.cancelled = true;
                     lesson.replaced = true;
                     lesson.note = Some(reason_text.clone());
@@ -427,8 +1040,25 @@ pub fn merge_schedule(
         }
     }
 
+    // 6. Finalize group summaries, filter empty slots, sort, and assign bell times
+    for lesson in &mut lessons {
+        if !lesson.cancelled {
+            recompute_lesson_summary_from_groups(lesson);
+        } else if lesson.groups.len() == 1 {
+            if !lesson.groups[0].teacher.trim().is_empty() {
+                lesson.teacher = Some(lesson.groups[0].teacher.trim().to_string());
+            }
+            lesson.groups.clear();
+        }
+    }
+
     lessons.retain(|l| {
-        l.replaced || l.cancelled || !l.subject.is_empty() || !l.room.is_empty() || l.note.is_some()
+        l.replaced
+            || l.cancelled
+            || !l.subject.is_empty()
+            || !l.room.is_empty()
+            || l.note.is_some()
+            || !l.groups.is_empty()
     });
     lessons.sort_by_key(|l| l.num);
     for lesson in &mut lessons {
@@ -768,6 +1398,8 @@ fn find_or_insert_lesson(lessons: &mut Vec<LessonItem>, num: u8) -> &mut LessonI
         replaced: false,
         cancelled: false,
         note: None,
+        teacher: None,
+        groups: Vec::new(),
     });
     let idx = lessons.len() - 1;
     &mut lessons[idx]
@@ -1140,6 +1772,210 @@ mod tests {
         let l5 = merged.lessons.iter().find(|l| l.num == 5).unwrap();
         assert!(l5.replaced);
         assert_eq!(l5.subject, "Биология"); // partial_dismissal does not wipe subject to "Окно"
-        assert_eq!(l5.note.as_deref(), Some("Подгруппа отпущена"));
+        assert!(
+            l5.note
+                .as_deref()
+                .unwrap_or("")
+                .contains("Подгруппа отпущена")
+        );
+    }
+
+    #[test]
+    fn handles_subgroup_window_custom_home_group_move_and_room_moves() {
+        let mut teachers_map: BTreeMap<String, HashMap<String, Vec<TeacherBaseLesson>>> =
+            BTreeMap::new();
+
+        let mut sharafutdinova = HashMap::new();
+        sharafutdinova.insert(
+            "Пятница".to_string(),
+            vec![
+                TeacherBaseLesson {
+                    num: 2,
+                    class_name: "9а".to_string(),
+                    room: "218".to_string(),
+                },
+                TeacherBaseLesson {
+                    num: 3,
+                    class_name: "9а".to_string(),
+                    room: "218".to_string(),
+                },
+            ],
+        );
+        teachers_map.insert("Шарафутдинова А.".to_string(), sharafutdinova);
+
+        let mut shakirzyanova = HashMap::new();
+        shakirzyanova.insert(
+            "Пятница".to_string(),
+            vec![
+                TeacherBaseLesson {
+                    num: 2,
+                    class_name: "9а".to_string(),
+                    room: "214".to_string(),
+                },
+                TeacherBaseLesson {
+                    num: 3,
+                    class_name: "9а".to_string(),
+                    room: "214".to_string(),
+                },
+                TeacherBaseLesson {
+                    num: 5,
+                    class_name: "9а".to_string(),
+                    room: "214".to_string(),
+                },
+            ],
+        );
+        teachers_map.insert("Шакирзянова Г.".to_string(), shakirzyanova);
+
+        let mut fizruk = HashMap::new();
+        fizruk.insert(
+            "Пятница".to_string(),
+            vec![TeacherBaseLesson {
+                num: 6,
+                class_name: "9а".to_string(),
+                room: "Спорт.зал2".to_string(),
+            }],
+        );
+        teachers_map.insert("Халиуллин Э.".to_string(), fizruk);
+
+        let base = vec![
+            // Lesson 2: two English subgroups (218 + 214), only Shakirzyanova has window
+            BaseLesson {
+                num: 2,
+                subject: "Англ.язык /".to_string(),
+                room: "218 / 214".to_string(),
+            },
+            // Lesson 3: two English subgroups; Shakirzyanova moved via group-move to lesson 4,
+            // and Sharafutdinova moved via room-reservations to room 301
+            BaseLesson {
+                num: 3,
+                subject: "Англ.язык /".to_string(),
+                room: "218 / 214".to_string(),
+            },
+            // Lesson 5: only Shakirzyanova teaches English -> whole lesson becomes "Окно"
+            BaseLesson {
+                num: 5,
+                subject: "Англ.язык /".to_string(),
+                room: "214".to_string(),
+            },
+            // Lesson 6: customTeacher "уходят домой" with placeholder replacementSubject "-"
+            BaseLesson {
+                num: 6,
+                subject: "Физ-ра".to_string(),
+                room: "Спорт.зал2".to_string(),
+            },
+        ];
+
+        let subs = SubstitutionsResponse {
+            substitutions: vec![
+                Substitution {
+                    date: "2026-12-11".to_string(),
+                    lesson: 2,
+                    class_names: vec!["9а".to_string()],
+                    absent_teacher: "Шакирзянова Г.".to_string(),
+                    replacement_type: "window".to_string(),
+                    reason: "Пробный ЕГЭ".to_string(),
+                    ..Default::default()
+                },
+                Substitution {
+                    date: "2026-12-11".to_string(),
+                    lesson: 4,
+                    class_names: vec!["9а".to_string()],
+                    replacement_type: "group-move".to_string(),
+                    group_moves: vec![crate::models::GroupMove {
+                        class_names: vec!["9а".to_string()],
+                        subject: "Англ.язык".to_string(),
+                        teacher: "Шакирзянова Г.".to_string(),
+                        source_teacher: "Шакирзянова Г.".to_string(),
+                        from_lesson: Some(3),
+                        from_room: "214".to_string(),
+                        room: "215".to_string(),
+                    }],
+                    ..Default::default()
+                },
+                Substitution {
+                    date: "2026-12-11".to_string(),
+                    lesson: 5,
+                    class_names: vec!["9а".to_string()],
+                    absent_teacher: "Шакирзянова Г.".to_string(),
+                    replacement_type: "window".to_string(),
+                    reason: "Пробный ЕГЭ".to_string(),
+                    ..Default::default()
+                },
+                Substitution {
+                    date: "2026-12-11".to_string(),
+                    lesson: 6,
+                    class_names: vec!["9а".to_string()],
+                    absent_teacher: "Халиуллин Э.".to_string(),
+                    replacement_type: "teacher".to_string(),
+                    replacement_teacher: "уходят домой".to_string(),
+                    replacement_subject: "-".to_string(),
+                    room: "110".to_string(),
+                    ..Default::default()
+                },
+            ],
+            ..Default::default()
+        };
+
+        let reservations = RoomReservationsResponse {
+            reservations: vec![crate::models::RoomReservation {
+                date: "2026-12-11".to_string(),
+                room: "218".to_string(),
+                moves: vec![crate::models::RoomMove {
+                    lesson: Some(3),
+                    class_names: Some(vec!["9а".to_string()]),
+                    from_room: Some("218".to_string()),
+                    to_room: Some("301".to_string()),
+                    teachers: Some(vec!["Шарафутдинова А.".to_string()]),
+                    ..Default::default()
+                }],
+                ..Default::default()
+            }],
+        };
+
+        let merged = merge_schedule_with_teachers(
+            "9а",
+            "2026-12-11",
+            "Пятница",
+            base,
+            LiveScheduleData {
+                substitutions: &subs,
+                releases: &ClassReleasesResponse::default(),
+                bells: &BellScheduleResponse::default(),
+                reservations: &reservations,
+            },
+            Some(&teachers_map),
+        );
+
+        // Lesson 2: Sharafutdinova still teaches in 218, Shakirzyanova has window!
+        let l2 = merged.lessons.iter().find(|l| l.num == 2).unwrap();
+        assert_eq!(l2.subject, "Англ.язык");
+        assert_eq!(l2.room, "218");
+        assert!(!l2.cancelled);
+        assert!(l2.replaced);
+        assert_eq!(l2.groups.len(), 2);
+        assert!(!l2.groups[0].cancelled);
+        assert!(l2.groups[1].cancelled);
+
+        // Lesson 3: Sharafutdinova moved to 301, Shakirzyanova moved to lesson 4
+        let l3 = merged.lessons.iter().find(|l| l.num == 3).unwrap();
+        assert_eq!(l3.subject, "Англ.язык");
+        assert_eq!(l3.room, "301");
+        assert!(!l3.cancelled);
+
+        // Lesson 4: created via group-move in room 215
+        let l4 = merged.lessons.iter().find(|l| l.num == 4).unwrap();
+        assert_eq!(l4.subject, "Англ.язык");
+        assert_eq!(l4.room, "215");
+        assert_eq!(l4.teacher.as_deref(), Some("Шакирзянова Г."));
+
+        // Lesson 5: single subgroup -> whole lesson becomes "Окно"
+        let l5 = merged.lessons.iter().find(|l| l.num == 5).unwrap();
+        assert_eq!(l5.subject, "Окно");
+        assert_eq!(l5.room, "");
+
+        // Lesson 6: customTeacher "уходят домой" + subject "-" -> cancelled, subject NOT "-"
+        let l6 = merged.lessons.iter().find(|l| l.num == 6).unwrap();
+        assert!(l6.cancelled);
+        assert_eq!(l6.subject, "Физ-ра");
     }
 }
