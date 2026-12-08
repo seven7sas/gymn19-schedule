@@ -3,8 +3,10 @@ package ru.gymn19.schedulewidget.util
 import ru.gymn19.schedulewidget.data.ScheduleResponse
 import ru.gymn19.schedulewidget.data.ScheduleTimeHelper
 import java.time.DayOfWeek
+import java.time.Instant
 import java.time.LocalDate
 import java.time.LocalTime
+import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -15,15 +17,24 @@ data class WidgetTargetDay(
 )
 
 object ScheduleDateHelper {
+    val MSK_OFFSET: ZoneOffset = ZoneOffset.ofHours(3)
     val SHORT_DAY_NAMES = listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб")
     private val ruLocale = Locale("ru", "RU")
     private val headerDateFormatter = DateTimeFormatter.ofPattern("EEEE, d MMM", ruLocale)
+
+    fun todayMsk(nowMillis: Long = System.currentTimeMillis()): LocalDate {
+        return Instant.ofEpochMilli(nowMillis).atZone(MSK_OFFSET).toLocalDate()
+    }
+
+    fun nowTimeMsk(nowMillis: Long = System.currentTimeMillis()): LocalTime {
+        return Instant.ofEpochMilli(nowMillis).atZone(MSK_OFFSET).toLocalTime()
+    }
 
     /**
      * Returns the 6 dates (Mon..Sat) of the active school week.
      * If [today] is Sunday, returns the upcoming week (next Mon..Sat).
      */
-    fun schoolWeekDates(today: LocalDate = LocalDate.now()): List<LocalDate> {
+    fun schoolWeekDates(today: LocalDate = todayMsk()): List<LocalDate> {
         val monday = if (today.dayOfWeek == DayOfWeek.SUNDAY) {
             today.plusDays(1)
         } else {
@@ -32,7 +43,7 @@ object ScheduleDateHelper {
         return (0L..5L).map { monday.plusDays(it) }
     }
 
-    fun defaultDayIndex(today: LocalDate = LocalDate.now()): Int {
+    fun defaultDayIndex(today: LocalDate = todayMsk()): Int {
         return if (today.dayOfWeek == DayOfWeek.SUNDAY) {
             0
         } else {
@@ -40,18 +51,18 @@ object ScheduleDateHelper {
         }
     }
 
-    fun realTodayIndex(today: LocalDate = LocalDate.now()): Int? {
+    fun realTodayIndex(today: LocalDate = todayMsk()): Int? {
         return if (today.dayOfWeek == DayOfWeek.SUNDAY) null else defaultDayIndex(today)
     }
 
-    fun dateForIndex(dayIndex: Int, today: LocalDate = LocalDate.now()): LocalDate {
+    fun dateForIndex(dayIndex: Int, today: LocalDate = todayMsk()): LocalDate {
         val clamped = dayIndex.coerceIn(0, 5)
         return schoolWeekDates(today)[clamped]
     }
 
-    fun isRealToday(date: LocalDate, today: LocalDate = LocalDate.now()): Boolean = date == today
+    fun isRealToday(date: LocalDate, today: LocalDate = todayMsk()): Boolean = date == today
 
-    fun nextSchoolDate(today: LocalDate = LocalDate.now()): LocalDate {
+    fun nextSchoolDate(today: LocalDate = todayMsk()): LocalDate {
         return when (today.dayOfWeek) {
             DayOfWeek.SATURDAY -> today.plusDays(2) // Monday next week
             else -> today.plusDays(1)
@@ -60,8 +71,8 @@ object ScheduleDateHelper {
 
     fun shouldAutoSwitchToTomorrow(
         todaySchedule: ScheduleResponse?,
-        nowDate: LocalDate = LocalDate.now(),
-        nowTime: LocalTime = LocalTime.now()
+        nowDate: LocalDate = todayMsk(),
+        nowTime: LocalTime = nowTimeMsk()
     ): Boolean {
         if (nowDate.dayOfWeek == DayOfWeek.SUNDAY) return false
         val lastEnd = todaySchedule?.let { ScheduleTimeHelper.lastLessonEndTime(it.lessons) }
@@ -76,8 +87,8 @@ object ScheduleDateHelper {
         manualDayIndexToday: Int?,
         autoTomorrowEnabled: Boolean,
         todaySchedule: ScheduleResponse?,
-        nowDate: LocalDate = LocalDate.now(),
-        nowTime: LocalTime = LocalTime.now()
+        nowDate: LocalDate = todayMsk(),
+        nowTime: LocalTime = nowTimeMsk()
     ): WidgetTargetDay {
         if (manualDayIndexToday != null) {
             val clamped = manualDayIndexToday.coerceIn(0, 5)
@@ -104,7 +115,7 @@ object ScheduleDateHelper {
         )
     }
 
-    fun formatHeaderDate(date: LocalDate, today: LocalDate = LocalDate.now()): String {
+    fun formatHeaderDate(date: LocalDate, today: LocalDate = todayMsk()): String {
         val formatted = date.format(headerDateFormatter)
             .replaceFirstChar { if (it.isLowerCase()) it.titlecase(ruLocale) else it.toString() }
         return if (today.dayOfWeek == DayOfWeek.SUNDAY && date == schoolWeekDates(today)[0]) {

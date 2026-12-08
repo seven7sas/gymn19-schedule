@@ -45,7 +45,7 @@ class SharedPreferencesUsagePingStore(context: Context) : UsagePingStore {
 
 object UsagePingManager {
     private const val PING_URL = "https://gymn19-schedule-parser.gymn19.workers.dev/api/ping"
-    private const val TIMEOUT_MS = 4_500
+    private const val TIMEOUT_MS = 15_000
     private val UTC_PLUS_3 = ZoneOffset.ofHours(3)
 
     fun todayUtcPlus3(nowMillis: Long = System.currentTimeMillis()): String {

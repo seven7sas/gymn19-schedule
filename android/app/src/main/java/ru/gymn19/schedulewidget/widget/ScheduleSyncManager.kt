@@ -9,18 +9,21 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import ru.gymn19.schedulewidget.data.SchedulePrefs
 import ru.gymn19.schedulewidget.data.ScheduleResponse
 import ru.gymn19.schedulewidget.data.ScheduleTimeHelper
 import ru.gymn19.schedulewidget.network.ScheduleApiClient
 import ru.gymn19.schedulewidget.util.ScheduleChangeDetector
+import ru.gymn19.schedulewidget.util.ScheduleDateHelper
 import ru.gymn19.schedulewidget.util.SharedPreferencesSnapshotStore
-import java.time.LocalDate
 import java.util.concurrent.TimeUnit
 
 object ScheduleSyncManager {
     private const val WORK_NAME = "gymn19_schedule_periodic_sync"
     private const val ALARM_REQUEST_CODE = 1901
+    private val backgroundSyncMutex = Mutex()
 
     fun ensurePeriodicSyncScheduled(context: Context) {
         val constraints = Constraints.Builder()
@@ -38,11 +41,15 @@ object ScheduleSyncManager {
         )
     }
 
+    /**
+     * Manual / UI / widget fetch for a single date.
+     * Intentionally does NOT touch notification snapshots so browsing future days
+     * never suppresses eve-of-day change notifications.
+     */
     suspend fun syncClassDate(
         context: Context,
         className: String,
-        dateStr: String,
-        silentSnapshot: Boolean = true
+        dateStr: String
     ): Result<ScheduleResponse> {
         val prefs = SchedulePrefs(context)
         val result = ScheduleApiClient.fetchSchedule(className, dateStr)
@@ -51,13 +58,7 @@ object ScheduleSyncManager {
         prefs.saveSchedule(className, schedule)
         prefs.lastFetchMillis = System.currentTimeMillis()
 
-        val notifyClass = prefs.resolveNotifyClass()
-        if (silentSnapshot && notifyClass.equals(className, ignoreCase = true)) {
-            val store = SharedPreferencesSnapshotStore(context)
-            ScheduleChangeDetector.saveSnapshotSilently(store, notifyClass, schedule)
-        }
-
-        if (dateStr == LocalDate.now().toString()) {
+        if (dateStr == ScheduleDateHelper.todayMsk().toString()) {
             scheduleNextBellAlarm(context, schedule)
             BellNotificationHelper.updateNotification(context)
         }
@@ -69,17 +70,17 @@ object ScheduleSyncManager {
         context: Context,
         className: String,
         rev: String? = null
-    ): Result<ScheduleResponse> {
+    ): Result<ScheduleResponse> = backgroundSyncMutex.withLock {
         val prefs = SchedulePrefs(context)
         val store = SharedPreferencesSnapshotStore(context)
-        val today = LocalDate.now()
-        val trackedDates = ScheduleChangeDetector.trackedSchoolDates(today)
+        val today = ScheduleDateHelper.todayMsk()
+        val nowTime = ScheduleDateHelper.nowTimeMsk()
+        val trackedDates = ScheduleChangeDetector.notifiableSchoolDates(today)
         val notifyClass = prefs.resolveNotifyClass()
         val notifySameAsMain = className.isNotBlank() && notifyClass.equals(className, ignoreCase = true)
 
         var firstResult: Result<ScheduleResponse>? = null
-        val allChanges = mutableListOf<String>()
-        var firstChangedDate: String? = null
+        val notifySchedules = mutableListOf<ScheduleResponse>()
 
         if (className.isNotBlank()) {
             for (date in trackedDates) {
@@ -93,11 +94,7 @@ object ScheduleSyncManager {
                 prefs.lastFetchMillis = System.currentTimeMillis()
 
                 if (notifySameAsMain) {
-                    val dayChanges = ScheduleChangeDetector.detectAndUpdate(store, notifyClass, schedule, today)
-                    if (dayChanges.isNotEmpty()) {
-                        if (firstChangedDate == null) firstChangedDate = dateStr
-                        allChanges.addAll(dayChanges)
-                    }
+                    notifySchedules.add(schedule)
                 }
 
                 if (date == today) {
@@ -117,22 +114,29 @@ object ScheduleSyncManager {
                 }
                 val schedule = res.getOrNull() ?: continue
                 prefs.saveSchedule(notifyClass, schedule)
-
-                val dayChanges = ScheduleChangeDetector.detectAndUpdate(store, notifyClass, schedule, today)
-                if (dayChanges.isNotEmpty()) {
-                    if (firstChangedDate == null) firstChangedDate = dateStr
-                    allChanges.addAll(dayChanges)
-                }
+                notifySchedules.add(schedule)
             }
         }
 
-        if (prefs.changeNotificationsEnabled && notifyClass.isNotBlank() &&
-            allChanges.isNotEmpty() && firstChangedDate != null
-        ) {
-            ScheduleChangeNotifier.showChanges(context, notifyClass, allChanges, firstChangedDate)
+        if (notifyClass.isNotBlank() && notifySchedules.isNotEmpty()) {
+            val batch = ScheduleChangeDetector.processWindow(
+                store = store,
+                className = notifyClass,
+                schedules = notifySchedules,
+                today = today,
+                nowTime = nowTime
+            )
+            if (prefs.changeNotificationsEnabled && batch.lines.isNotEmpty() && batch.firstChangedDate != null) {
+                ScheduleChangeNotifier.showChanges(
+                    context = context,
+                    className = notifyClass,
+                    changes = batch.lines,
+                    firstChangedDate = batch.firstChangedDate
+                )
+            }
         }
 
-        return firstResult ?: Result.failure(IllegalStateException("No dates synced"))
+        firstResult ?: Result.failure(IllegalStateException("No dates synced"))
     }
 
     fun scheduleNextBellAlarm(context: Context, todaySchedule: ScheduleResponse?) {

@@ -1,6 +1,7 @@
 package ru.gymn19.schedulewidget.widget
 
 import android.Manifest
+import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -14,12 +15,30 @@ import ru.gymn19.schedulewidget.R
 import ru.gymn19.schedulewidget.data.SchedulePrefs
 import ru.gymn19.schedulewidget.data.ScheduleTimeHelper
 import ru.gymn19.schedulewidget.ui.MainActivity
+import ru.gymn19.schedulewidget.util.ScheduleDateHelper
 import java.time.DayOfWeek
-import java.time.LocalDate
+
+data class BellNotificationSignature(
+    val title: String,
+    val text: String,
+    val targetMillis: Long
+)
 
 object BellNotificationHelper {
-    private const val CHANNEL_ID = "bell_countdown_channel"
+    private const val LEGACY_CHANNEL_ID = "bell_countdown_channel"
+    private const val CHANNEL_ID = "bell_countdown_channel_v2"
     private const val NOTIFICATION_ID = 1902
+
+    @Volatile
+    private var lastPostedSignature: BellNotificationSignature? = null
+
+    fun shouldSkipUpdate(
+        lastSignature: BellNotificationSignature?,
+        nextSignature: BellNotificationSignature,
+        isNotificationActive: Boolean
+    ): Boolean {
+        return isNotificationActive && lastSignature == nextSignature
+    }
 
     fun updateNotification(context: Context) {
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
@@ -27,7 +46,7 @@ object BellNotificationHelper {
         val prefs = SchedulePrefs(context)
 
         if (!prefs.bellCountdownEnabled) {
-            manager.cancel(NOTIFICATION_ID)
+            cancelNotification(manager)
             return
         }
 
@@ -38,27 +57,25 @@ object BellNotificationHelper {
             return
         }
 
-        val today = LocalDate.now()
+        val today = ScheduleDateHelper.todayMsk()
         if (today.dayOfWeek == DayOfWeek.SUNDAY || prefs.selectedClass.isBlank()) {
-            manager.cancel(NOTIFICATION_ID)
+            cancelNotification(manager)
             return
         }
 
         val todayStr = today.toString()
         val schedule = prefs.getSchedule(prefs.selectedClass, todayStr)
         if (schedule == null) {
-            manager.cancel(NOTIFICATION_ID)
+            cancelNotification(manager)
             return
         }
 
         val status = ScheduleTimeHelper.computeBellStatus(schedule.lessons, todayStr, today)
         val targetMillis = status?.targetEndMillis
         if (status == null || targetMillis == null) {
-            manager.cancel(NOTIFICATION_ID)
+            cancelNotification(manager)
             return
         }
-
-        ensureChannel(manager)
 
         val title: String
         val text: String
@@ -80,6 +97,16 @@ object BellNotificationHelper {
             } ?: ""
         }
 
+        val nextSignature = BellNotificationSignature(title, text, targetMillis)
+        val isActive = runCatching {
+            manager.activeNotifications.any { it.id == NOTIFICATION_ID }
+        }.getOrDefault(false)
+        if (shouldSkipUpdate(lastPostedSignature, nextSignature, isActive)) {
+            return
+        }
+
+        ensureChannel(manager)
+
         val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
@@ -97,7 +124,7 @@ object BellNotificationHelper {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
             .setUsesChronometer(true)
             .setChronometerCountDown(true)
             .setWhen(targetMillis)
@@ -105,17 +132,26 @@ object BellNotificationHelper {
             .build()
 
         manager.notify(NOTIFICATION_ID, notification)
+        lastPostedSignature = nextSignature
+    }
+
+    private fun cancelNotification(manager: NotificationManager) {
+        lastPostedSignature = null
+        manager.cancel(NOTIFICATION_ID)
     }
 
     private fun ensureChannel(manager: NotificationManager) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            runCatching { manager.deleteNotificationChannel(LEGACY_CHANNEL_ID) }
             val channel = NotificationChannel(
                 CHANNEL_ID,
                 "Таймер до звонка",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
+                lockscreenVisibility = Notification.VISIBILITY_SECRET
                 setSound(null, null)
                 enableVibration(false)
+                enableLights(false)
                 setShowBadge(false)
             }
             manager.createNotificationChannel(channel)

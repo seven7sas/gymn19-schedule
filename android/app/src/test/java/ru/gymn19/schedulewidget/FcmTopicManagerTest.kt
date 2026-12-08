@@ -14,6 +14,10 @@ class FcmTopicManagerTest {
             FcmTopicManager.classToTopic("10 Матем"),
             FcmTopicManager.classToTopic("10 матем")
         )
+        assertEquals(
+            FcmTopicManager.classToTopic("  10   Матем  "),
+            FcmTopicManager.classToTopic("10 матем")
+        )
     }
 
     @Test

@@ -52,9 +52,16 @@ pub async fn upsert_live_state(
     Ok(())
 }
 
+fn collapse_class_name(raw: &str) -> String {
+    raw.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
 /// Deterministic ASCII FCM topic name for a class: `cls_<lowercase_utf8_hex>`.
 pub fn class_to_fcm_topic(class_name: &str) -> String {
-    let normalized = class_name.trim().to_lowercase();
+    let normalized = collapse_class_name(class_name);
     let mut out = String::with_capacity(4 + normalized.len() * 2);
     out.push_str("cls_");
     for b in normalized.as_bytes() {
@@ -74,11 +81,11 @@ pub fn compute_live_rev(canonical_json: &str) -> String {
 }
 
 fn normalize_topic_class(raw: &str) -> Option<String> {
-    let trimmed = raw.trim().to_lowercase();
-    if trimmed.is_empty() {
+    let normalized = collapse_class_name(raw);
+    if normalized.is_empty() {
         None
     } else {
-        Some(trimmed)
+        Some(normalized)
     }
 }
 
@@ -552,6 +559,10 @@ mod tests {
         assert_eq!(class_to_fcm_topic("  9А  "), "cls_39d0b0");
         assert_eq!(
             class_to_fcm_topic("10 Матем"),
+            class_to_fcm_topic("10 матем")
+        );
+        assert_eq!(
+            class_to_fcm_topic("  10   Матем  "),
             class_to_fcm_topic("10 матем")
         );
     }

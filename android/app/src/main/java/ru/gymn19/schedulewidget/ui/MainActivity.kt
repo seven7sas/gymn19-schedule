@@ -221,6 +221,9 @@ class MainActivity : AppCompatActivity() {
 
         if (!className.equals(prefs.selectedClass, ignoreCase = true)) {
             prefs.selectedClass = className
+            if (prefs.notifyClassName == null) {
+                SharedPreferencesSnapshotStore(this).clearClassSnapshots(className)
+            }
             prefs.clearManualWidgetDay()
             ScheduleWidgetProvider.notifyAllWidgets(this)
             BellNotificationHelper.updateNotification(this)

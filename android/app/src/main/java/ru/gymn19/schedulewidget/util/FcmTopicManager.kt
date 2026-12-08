@@ -15,13 +15,14 @@ object FcmTopicManager {
     const val GLOBAL_TOPIC = "gymn19_all"
     private const val PREFS_NAME = "gymn19_fcm_topics"
     private const val KEY_SUBSCRIBED_TOPICS = "subscribed_fcm_topics"
+    private val prefsLock = Any()
 
     /**
      * Deterministic ASCII FCM topic name for a class: `cls_<lowercase_utf8_hex>`.
-     * Matches Rust `class_to_fcm_topic` byte-for-byte.
+     * Collapses internal whitespace and matches Rust `class_to_fcm_topic` byte-for-byte.
      */
     fun classToTopic(className: String): String {
-        val normalized = className.trim().lowercase(Locale.ROOT)
+        val normalized = className.trim().replace(Regex("\\s+"), " ").lowercase(Locale.ROOT)
         val bytes = normalized.toByteArray(Charsets.UTF_8)
         val sb = StringBuilder(4 + bytes.size * 2)
         sb.append("cls_")
@@ -60,9 +61,11 @@ object FcmTopicManager {
         val targetTopics = computeTargetTopics(prefs.selectedClass, prefs.resolveNotifyClass())
 
         val topicPrefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val currentTopics = topicPrefs.getStringSet(KEY_SUBSCRIBED_TOPICS, emptySet())
-            ?.toSet()
-            .orEmpty()
+        val currentTopics = synchronized(prefsLock) {
+            topicPrefs.getStringSet(KEY_SUBSCRIBED_TOPICS, emptySet())
+                ?.toSet()
+                .orEmpty()
+        }
 
         val delta = computeDelta(currentTopics, targetTopics)
         if (delta.toSubscribe.isEmpty() && delta.toUnsubscribe.isEmpty()) {
@@ -71,12 +74,31 @@ object FcmTopicManager {
 
         val messaging = runCatching { FirebaseMessaging.getInstance() }.getOrNull() ?: return
         for (topic in delta.toUnsubscribe) {
-            runCatching { messaging.unsubscribeFromTopic(topic) }
+            runCatching {
+                messaging.unsubscribeFromTopic(topic).addOnSuccessListener {
+                    updatePersistedTopics(topicPrefs) { it.remove(topic) }
+                }
+            }
         }
         for (topic in delta.toSubscribe) {
-            runCatching { messaging.subscribeToTopic(topic) }
+            runCatching {
+                messaging.subscribeToTopic(topic).addOnSuccessListener {
+                    updatePersistedTopics(topicPrefs) { it.add(topic) }
+                }
+            }
         }
+    }
 
-        topicPrefs.edit().putStringSet(KEY_SUBSCRIBED_TOPICS, targetTopics).apply()
+    private fun updatePersistedTopics(
+        topicPrefs: android.content.SharedPreferences,
+        mutate: (MutableSet<String>) -> Unit
+    ) {
+        synchronized(prefsLock) {
+            val updated = topicPrefs.getStringSet(KEY_SUBSCRIBED_TOPICS, emptySet())
+                ?.toMutableSet()
+                ?: mutableSetOf()
+            mutate(updated)
+            topicPrefs.edit().putStringSet(KEY_SUBSCRIBED_TOPICS, updated).apply()
+        }
     }
 }

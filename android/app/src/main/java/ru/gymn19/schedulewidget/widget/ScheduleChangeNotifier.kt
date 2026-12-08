@@ -12,12 +12,19 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import ru.gymn19.schedulewidget.R
 import ru.gymn19.schedulewidget.ui.MainActivity
+import java.time.LocalDate
 
 object ScheduleChangeNotifier {
     private const val CHANNEL_ID = "schedule_changes_channel"
-    private const val NOTIFICATION_ID = 1903
+    private const val BASE_NOTIFICATION_ID = 2000
     const val EXTRA_TARGET_DATE = "extra_target_date"
     const val EXTRA_TARGET_CLASS = "extra_target_class"
+
+    fun notificationIdForDate(dateStr: String): Int {
+        return runCatching {
+            BASE_NOTIFICATION_ID + (LocalDate.parse(dateStr).toEpochDay().toInt() and 0x7FFF)
+        }.getOrDefault(BASE_NOTIFICATION_ID)
+    }
 
     fun showChanges(
         context: Context,
@@ -38,6 +45,7 @@ object ScheduleChangeNotifier {
             ?: return
         ensureChannel(manager)
 
+        val notificationId = notificationIdForDate(firstChangedDate)
         val openIntent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             putExtra(EXTRA_TARGET_DATE, firstChangedDate)
@@ -45,7 +53,7 @@ object ScheduleChangeNotifier {
         }
         val pi = PendingIntent.getActivity(
             context,
-            NOTIFICATION_ID,
+            notificationId,
             openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
@@ -75,7 +83,7 @@ object ScheduleChangeNotifier {
                 .setStyle(inbox)
         }
 
-        manager.notify(NOTIFICATION_ID, builder.build())
+        manager.notify(notificationId, builder.build())
     }
 
     private fun ensureChannel(manager: NotificationManager) {

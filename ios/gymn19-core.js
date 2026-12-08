@@ -1,5 +1,5 @@
 // GYMN19_CORE
-const SCRIPT_VERSION = "1.0.4";
+const SCRIPT_VERSION = "1.0.6";
 const CORE_RAW_URL = "https://raw.githubusercontent.com/seven7sas/gymn19-schedule/master/ios/gymn19-core.js";
 // ================= БАЗОВЫЕ КОНСТАНТЫ =================
 const API_BASE = "https://gymn19-schedule-parser.gymn19.workers.dev";
@@ -336,12 +336,21 @@ async function checkAndNotifyChanges(notifyClass, cfg, prefetchedMap) {
   const snapFile = notifSnapPath(notifyClass);
   const prevSnap = readJson(snapFile) || readJson(cachePath(`notif_${safeKey(notifyClass)}`));
   const nowMs = Date.now();
-  const dates = [];
-  const daysAhead = Number(cfg.notifyDaysAhead ?? 3);
+  const todayMsk = mskDateFromMs(nowMs);
+  const inQuietHours = todayMsk.mins < (7 * 60) || todayMsk.mins > (22 * 60 + 30);
 
-  for (let d = 0; d <= daysAhead; d++) {
-    const info = mskDateFromMs(nowMs + d * 86400 * 1000);
-    if (info.dow !== 0) dates.push(info);
+  // Outside 07:00..22:30 MSK: defer notifications for initialized classes without overwriting snapFile
+  if (prevSnap && inQuietHours) return;
+
+  const dates = [];
+  if (todayMsk.dow === 0) {
+    dates.push(mskDateFromMs(nowMs + 86400 * 1000));
+  } else if (todayMsk.dow === 6) {
+    dates.push(todayMsk);
+    dates.push(mskDateFromMs(nowMs + 2 * 86400 * 1000));
+  } else {
+    dates.push(todayMsk);
+    dates.push(mskDateFromMs(nowMs + 86400 * 1000));
   }
 
   const results = await Promise.all(
@@ -408,7 +417,7 @@ async function checkAndNotifyChanges(notifyClass, cfg, prefetchedMap) {
   if (!prevSnap) {
     nextSnap._meta = prevMeta;
     writeJson(snapFile, nextSnap);
-    if (!config.runsInWidget) {
+    if (!config.runsInWidget && !inQuietHours) {
       try {
         const welcome = new Notification();
         welcome.identifier = `gymn19_welcome_${safeKey(notifyClass)}`;
@@ -1711,7 +1720,7 @@ async function sendDailyPing(cfg, todayIso) {
     if (!cfg || cfg.lastPingDate === todayIso || !cfg.clientId) return;
     const req = new Request(`${API_BASE}/api/ping`);
     req.method = "POST";
-    req.timeoutInterval = 4;
+    req.timeoutInterval = 15;
     req.headers = { "Content-Type": "application/json" };
     req.body = JSON.stringify({ id: cfg.clientId, platform: "ios" });
     await req.load();
