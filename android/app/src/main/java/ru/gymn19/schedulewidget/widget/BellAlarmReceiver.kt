@@ -4,7 +4,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import ru.gymn19.schedulewidget.data.SchedulePrefs
-import java.time.LocalDate
+import ru.gymn19.schedulewidget.util.ScheduleDateHelper
 
 class BellAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
@@ -13,7 +13,7 @@ class BellAlarmReceiver : BroadcastReceiver() {
         val prefs = SchedulePrefs(context)
         val cls = prefs.selectedClass
         if (cls.isNotBlank()) {
-            val cachedToday = prefs.getSchedule(cls, LocalDate.now().toString())
+            val cachedToday = prefs.getSchedule(cls, ScheduleDateHelper.todayMsk().toString())
             ScheduleSyncManager.scheduleNextBellAlarm(context, cachedToday)
         }
     }

@@ -26,7 +26,8 @@ data class BellNotificationSignature(
 
 object BellNotificationHelper {
     private const val LEGACY_CHANNEL_ID = "bell_countdown_channel"
-    private const val CHANNEL_ID = "bell_countdown_channel_v2"
+    private const val LEGACY_CHANNEL_V2_ID = "bell_countdown_channel_v2"
+    private const val CHANNEL_ID = "bell_countdown_channel_v3"
     private const val NOTIFICATION_ID = 1902
 
     @Volatile
@@ -125,7 +126,7 @@ object BellNotificationHelper {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setSilent(true)
-            .setVisibility(NotificationCompat.VISIBILITY_SECRET)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setUsesChronometer(true)
             .setChronometerCountDown(true)
             .setWhen(targetMillis)
@@ -145,12 +146,16 @@ object BellNotificationHelper {
     private fun ensureChannel(manager: NotificationManager) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             runCatching { manager.deleteNotificationChannel(LEGACY_CHANNEL_ID) }
+            runCatching { manager.deleteNotificationChannel(LEGACY_CHANNEL_V2_ID) }
+            if (manager.getNotificationChannel(CHANNEL_ID) != null) {
+                return
+            }
             val channel = NotificationChannel(
                 CHANNEL_ID,
                 "Таймер до звонка",
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                lockscreenVisibility = Notification.VISIBILITY_SECRET
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
                 setSound(null, null)
                 enableVibration(false)
                 enableLights(false)
