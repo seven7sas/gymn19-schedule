@@ -72,14 +72,19 @@ class SchedulePrefs(context: Context) {
         return remainingCooldownSeconds(nowMillis) == 0L
     }
 
-    fun getManualWidgetDayIndexToday(today: LocalDate = LocalDate.now()): Int? {
+    fun getManualWidgetDayIndexToday(
+        today: LocalDate = ru.gymn19.schedulewidget.util.ScheduleDateHelper.todayMsk()
+    ): Int? {
         val savedDate = prefs.getString(KEY_WIDGET_SELECTED_ON_DATE, null)
         if (savedDate != today.toString()) return null
         val idx = prefs.getInt(KEY_WIDGET_DAY_INDEX, -1)
         return if (idx in 0..5) idx else null
     }
 
-    fun setWidgetDayIndex(dayIndex: Int, today: LocalDate = LocalDate.now()) {
+    fun setWidgetDayIndex(
+        dayIndex: Int,
+        today: LocalDate = ru.gymn19.schedulewidget.util.ScheduleDateHelper.todayMsk()
+    ) {
         prefs.edit()
             .putInt(KEY_WIDGET_DAY_INDEX, dayIndex.coerceIn(0, 5))
             .putString(KEY_WIDGET_SELECTED_ON_DATE, today.toString())

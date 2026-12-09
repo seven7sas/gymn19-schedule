@@ -13,7 +13,6 @@ import ru.gymn19.schedulewidget.data.LessonTimingState
 import ru.gymn19.schedulewidget.data.SchedulePrefs
 import ru.gymn19.schedulewidget.data.ScheduleTimeHelper
 import ru.gymn19.schedulewidget.util.ScheduleDateHelper
-import java.time.LocalDate
 
 class ScheduleWidgetService : RemoteViewsService() {
     override fun onGetViewFactory(intent: Intent): RemoteViewsFactory {
@@ -46,7 +45,7 @@ private class ScheduleRemoteViewsFactory(
             return
         }
 
-        val today = LocalDate.now()
+        val today = ScheduleDateHelper.todayMsk()
         val todaySchedule = prefs.getSchedule(selectedClass, today.toString())
         val target = ScheduleDateHelper.resolveWidgetTarget(
             manualDayIndexToday = prefs.getManualWidgetDayIndexToday(today),

@@ -168,6 +168,32 @@ class MainActivity : AppCompatActivity() {
         return if (idx in 0..5) idx else null
     }
 
+    override fun onResume() {
+        super.onResume()
+        ScheduleWidgetProvider.notifyAllWidgets(this)
+        BellNotificationHelper.updateNotification(this)
+        ensureAutoTomorrowCached()
+    }
+
+    private fun ensureAutoTomorrowCached() {
+        val cls = prefs.selectedClass
+        if (cls.isBlank() || !prefs.autoTomorrowEnabled) return
+        val today = ScheduleDateHelper.todayMsk()
+        val todaySchedule = prefs.getSchedule(cls, today.toString())
+        val target = ScheduleDateHelper.resolveWidgetTarget(
+            manualDayIndexToday = prefs.getManualWidgetDayIndexToday(today),
+            autoTomorrowEnabled = true,
+            todaySchedule = todaySchedule,
+            nowDate = today
+        )
+        val targetDateStr = target.date.toString()
+        if (target.isAutoTomorrow && prefs.getSchedule(cls, targetDateStr) == null) {
+            uiScope.launch {
+                ScheduleSyncManager.syncClassDate(this@MainActivity, cls, targetDateStr)
+            }
+        }
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         uiScope.cancel()
@@ -352,6 +378,9 @@ class MainActivity : AppCompatActivity() {
             prefs.autoTomorrowEnabled = checked
             prefs.clearManualWidgetDay()
             ScheduleWidgetProvider.notifyAllWidgets(this)
+            if (checked) {
+                ensureAutoTomorrowCached()
+            }
         }
 
         sb.switchBellCountdown.isChecked = prefs.bellCountdownEnabled

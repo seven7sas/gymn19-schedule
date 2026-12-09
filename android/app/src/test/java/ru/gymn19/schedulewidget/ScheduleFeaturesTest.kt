@@ -52,6 +52,32 @@ class ScheduleFeaturesTest {
     }
 
     @Test
+    fun autoSwitchIgnoresWindowAsLastLesson() {
+        val wednesday = LocalDate.of(2026, 12, 9)
+        val schedule = ScheduleResponse(
+            className = "9а",
+            date = wednesday.toString(),
+            dayName = "Среда",
+            lessons = listOf(
+                LessonItem(4, "Физика", "320", "10:40–11:25", replaced = false, cancelled = false),
+                LessonItem(5, "Окно", "", "11:40–12:25", replaced = true, cancelled = false)
+            )
+        )
+
+        // At 11:30 (after lesson 4, while lesson 5 is a window), should switch to Thursday
+        val target = ScheduleDateHelper.resolveWidgetTarget(
+            manualDayIndexToday = null,
+            autoTomorrowEnabled = true,
+            todaySchedule = schedule,
+            nowDate = wednesday,
+            nowTime = LocalTime.of(11, 30)
+        )
+        assertTrue(target.isAutoTomorrow)
+        assertEquals(LocalDate.of(2026, 12, 10), target.date)
+        assertEquals(3, target.dayIndex)
+    }
+
+    @Test
     fun semVerComparisonHandlesTagsAndPatchVersions() {
         assertTrue(UpdateManager.compareSemVer("v1.1.0", "1.0.0") > 0)
         assertTrue(UpdateManager.compareSemVer("1.0.1", "1.0.0") > 0)

@@ -20,7 +20,6 @@ import ru.gymn19.schedulewidget.R
 import ru.gymn19.schedulewidget.data.SchedulePrefs
 import ru.gymn19.schedulewidget.ui.MainActivity
 import ru.gymn19.schedulewidget.util.ScheduleDateHelper
-import java.time.LocalDate
 
 class ScheduleWidgetProvider : AppWidgetProvider() {
 
@@ -57,7 +56,7 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
                     return
                 }
                 prefs.recordManualAttempt()
-                val today = LocalDate.now()
+                val today = ScheduleDateHelper.todayMsk()
                 val target = ScheduleDateHelper.resolveWidgetTarget(
                     prefs.getManualWidgetDayIndexToday(today),
                     prefs.autoTomorrowEnabled,
@@ -78,15 +77,31 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
                 if (dayIndex !in 0..5) return
 
                 val prefs = SchedulePrefs(context)
-                prefs.setWidgetDayIndex(dayIndex)
-
                 val selectedClass = prefs.selectedClass
+                val today = ScheduleDateHelper.todayMsk()
+                val todaySchedule = if (selectedClass.isNotBlank()) {
+                    prefs.getSchedule(selectedClass, today.toString())
+                } else {
+                    null
+                }
+                val autoTarget = ScheduleDateHelper.resolveWidgetTarget(
+                    manualDayIndexToday = null,
+                    autoTomorrowEnabled = prefs.autoTomorrowEnabled,
+                    todaySchedule = todaySchedule,
+                    nowDate = today
+                )
+                if (dayIndex == autoTarget.dayIndex) {
+                    prefs.clearManualWidgetDay()
+                } else {
+                    prefs.setWidgetDayIndex(dayIndex, today)
+                }
+
                 if (selectedClass.isBlank()) {
                     notifyAllWidgets(context)
                     return
                 }
 
-                val targetDate = ScheduleDateHelper.dateForIndex(dayIndex).toString()
+                val targetDate = ScheduleDateHelper.dateForIndex(dayIndex, today).toString()
                 if (prefs.isScheduleFresh(selectedClass, targetDate)) {
                     notifyAllWidgets(context)
                 } else {
@@ -151,7 +166,7 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
             val themeMode = prefs.themeMode
             val themedCtx = resolveThemedContext(context, themeMode)
             val selectedClass = prefs.selectedClass
-            val today = LocalDate.now()
+            val today = ScheduleDateHelper.todayMsk()
             val todaySchedule = if (selectedClass.isNotBlank()) {
                 prefs.getSchedule(selectedClass, today.toString())
             } else {

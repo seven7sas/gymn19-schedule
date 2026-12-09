@@ -368,7 +368,7 @@ object ScheduleTimeHelper {
 
     fun lastLessonEndTime(lessons: List<LessonItem>): LocalTime? {
         return lessons
-            .filter { !it.cancelled }
+            .filter { !it.cancelled && !it.subject.trim().equals("Окно", ignoreCase = true) }
             .mapNotNull { parseTimeRange(it.time)?.second }
             .maxOrNull()
     }
